@@ -1,0 +1,126 @@
+{
+  "manifest_version": 3,
+  "name": "Izanagi - Investigador de Processos & PDFs",
+  "version": "4.6.1",
+  "minimum_chrome_version": "116",
+  "description": "Extrator de dados cadastrais (CPF/CNPJ validados, mãe, pai, endereço, telefone, e-mail, RG), leitura de certidões e PDFs via PDF.js + OCR local e busca em movimentações (.jus.br, Jusbrasil e Juspro).",
+  "permissions": [
+    "storage",
+    "offscreen"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "pdf.min.mjs",
+        "pdf.worker.min.mjs",
+        "styles.css",
+        "page.css",
+        "icon128.png",
+        "velvet-limo-icon.png",
+        "velvet-limo-banner.jpg"
+      ],
+      "matches": [
+        "*://*.jus.br/*",
+        "https://*.jusbrasil.com.br/*",
+        "https://*.jusbrasilsolucoes.com.br/*",
+        "https://*.juspro.com.br/*",
+        "https://*.juspro.net.br/*",
+        "https://*.juspro.app/*",
+        "https://*.juspro.io/*",
+        "https://*.juspro.com/*"
+      ]
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Izanagi",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.jus.br/*",
+        "https://*.jusbrasil.com.br/*",
+        "https://*.jusbrasilsolucoes.com.br/*",
+        "https://*.juspro.com.br/*",
+        "https://*.juspro.net.br/*",
+        "https://*.juspro.app/*",
+        "https://*.juspro.io/*",
+        "https://*.juspro.com/*"
+      ],
+      "js": [
+        "interceptor.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://*.jus.br/*",
+        "https://*.jusbrasil.com.br/*",
+        "https://*.jusbrasilsolucoes.com.br/*",
+        "https://*.juspro.com.br/*",
+        "https://*.juspro.net.br/*",
+        "https://*.juspro.app/*",
+        "https://*.juspro.io/*",
+        "https://*.juspro.com/*"
+      ],
+      "js": [
+        "escrivao.js",
+        "parser.js",
+        "adapters.js",
+        "minigame.js",
+        "content.js"
+      ],
+      "css": [
+        "page.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "host_permissions": [
+    "https://storage.googleapis.com/*",
+    "https://*.storage.googleapis.com/*",
+    "https://*.s3.amazonaws.com/*",
+    "https://*.s3.sa-east-1.amazonaws.com/*",
+    "https://*.jusbrasil.com.br/*",
+    "https://*.jusbrasilsolucoes.com.br/*",
+    "https://*.juspro.com.br/*",
+    "https://*.juspro.net.br/*",
+    "https://*.juspro.app/*",
+    "https://*.juspro.io/*",
+    "https://*.juspro.com/*",
+    "https://*.jus.br/*",
+    "http://*.jus.br/*",
+    "https://s3.amazonaws.com/*",
+    "https://s3.us-east-1.amazonaws.com/*",
+    "https://s3.us-east-2.amazonaws.com/*",
+    "https://s3.us-west-2.amazonaws.com/*",
+    "https://*.s3.us-east-1.amazonaws.com/*",
+    "https://*.s3.us-east-2.amazonaws.com/*",
+    "https://*.s3.us-west-2.amazonaws.com/*",
+    "https://*.s3-us-east-1.amazonaws.com/*",
+    "https://s3.sa-east-1.amazonaws.com/*",
+    "https://*.s3-sa-east-1.amazonaws.com/*"
+  ]
+}

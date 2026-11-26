@@ -1,0 +1,73 @@
+#izanagi-panel {
+  position: fixed !important;
+  right: 15px;
+  bottom: 15px;
+  width: fit-content !important;
+  height: auto !important;
+  max-width: 96vw !important;
+  z-index: 2147483647 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+/* Destaque na página do tribunal estilo Persona 4 Golden (TV World) */
+@keyframes izanagi-p4-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px #0c0d12, 0 0 18px rgba(255, 230, 0, 0.9);
+  }
+  50% {
+    box-shadow: 0 0 0 3px #ffe600, 0 0 26px rgba(0, 229, 255, 0.85);
+  }
+}
+.izanagi-highlight {
+  outline: 2px solid #eab308 !important;
+  background-color: rgba(255, 230, 0, 0.24) !important;
+  border-radius: 3px !important;
+  transition: background-color 0.25s ease, outline 0.25s ease !important;
+}
+.izanagi-focus-pulse {
+  outline: 2.5px solid #0c0d12 !important;
+  background-color: rgba(255, 230, 0, 0.48) !important;
+  border-radius: 4px !important;
+  animation: izanagi-p4-pulse 0.9s ease-in-out 3 !important;
+  box-shadow: 0 0 0 2px #0c0d12, 0 0 18px rgba(255, 230, 0, 0.85) !important;
+}
+.izanagi-doc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 1.5px 7px;
+  border-radius: 4px;
+  font: 800 10px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  text-decoration: none !important;
+  vertical-align: middle;
+  cursor: pointer;
+  letter-spacing: 0.2px;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.izanagi-doc-tag:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.1);
+}
+.izanagi-doc-lido {
+  background: #12141e !important;
+  color: #00e5ff !important;
+  border: 1px solid #00e5ff !important;
+  box-shadow: 1.5px 1.5px 0 #0c0d12 !important;
+}
+.izanagi-doc-achado {
+  background: #ffe600 !important;
+  color: #0c0d12 !important;
+  border: 1.5px solid #0c0d12 !important;
+  box-shadow: 2px 2px 0 #0c0d12 !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .izanagi-focus-pulse { animation: none !important; }
+  .izanagi-highlight, .izanagi-doc-tag { transition: none !important; }
+}
+@media print {
+  #izanagi-panel, .izanagi-no-print, .izanagi-doc-tag { display: none !important; }
+}

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    body {
+      width: 340px;
+      margin: 0;
+      background: var(--bg-solid);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .izanagi-header { cursor: default; }
+    .izanagi-btn, .izanagi-btn-sec { width: 100%; }
+    .popup-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .popup-proc {
+      grid-column: 1 / -1;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-left: 3px solid var(--blue);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 11px;
+      color: #f1f5f9;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div class="izanagi-header">
+    <span id="popup-title" class="izanagi-title">
+      <img class="izanagi-logo-img" src="icon128.png" alt="" aria-hidden="true">
+      <span id="popup-title-txt">Izanagi</span>
+    </span>
+  </div>
+  <div class="izanagi-tv-bar"></div>
+  <div class="izanagi-body">
+    <div class="jr-muted">Lente de investigação automática de autos, certidões e PDFs no e-SAJ, PJe, eproc, Projudi (.jus.br), Jusbrasil e Juspro.</div>
+    <div id="resumo" class="popup-grid"><div class="popup-proc" style="font-weight:500;color:var(--text-muted)">Verificando a aba…</div></div>
+    <button id="btn-recarregar" class="izanagi-btn">Forçar revarredura completa</button>
+    <button id="btn-toggle-painel" class="izanagi-btn-sec">Exibir / ocultar painel (Alt+J)</button>
+    <div id="msg" class="jr-muted"></div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
