@@ -114,7 +114,8 @@
     'segue anexo', 'vide anexo', 'vide autos', 'vide folhas', 'em sigilo', 'sem registro', 'nada consta',
     'conselho tutelar', 'assistente social', 'policial militar', 'policial civil', 'guarda municipal',
     'oficial de justica', 'delegado de policia', 'promotor de justica', 'juiz de direito', 'juiz federal',
-    'defensor publico', 'curador especial', 'menor infrator'
+    'defensor publico', 'curador especial', 'menor infrator',
+    'parto suposto', 'maternidade', 'registro civil', 'registros', 'tabela de temporalidade'
   ];
   function chaveTokens(s) {
     return ' ' + normalizar(s).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
@@ -344,7 +345,7 @@
 
   // ---------- endereços ----------
   const TIPO_VIA = '(?:rua|r\\.|av\\.?|avenida|alameda|al\\.|pra[cç]a|p[cç]a\\.?|rodovia|rod\\.|estrada|travessa|tv\\.|beco|viela)';
-  const NAO_RUA_FORENSE = '(?!r\\.\\s*(?:decis[aã]o|despacho|senten[cç]a|ac[oó]rd[aã]o|liminar|ju[ií]zo|parecer|manifesta[cç][aã]o|of[ií]cio|mandado|certid[aã]o|peti[cç][aã]o|ato|comando|pronunciamento|termo|julgado|laudo|per[ií]cia|den[uú]ncia|queixa|recurso|agravo|apela[cç][aã]o|embargos|promo[cç][aã]o|cota|voto|relat[oó]rio|portaria|edital|alvar[aá]|guia|auto|pe[cç]a|acordo|ata|inqu[ée]rito|boletim|representa[cç][aã]o|requerimento|pedido|medida|ordem|determina[cç][aã]o)(?![A-Za-zÀ-ÖØ-öø-ÿ])|al\\.\\s*(?:["\'«]?[a-z]["\'»]?(?=[\\s,;.)]|$)))';
+  const NAO_RUA_FORENSE = '(?!r\\.\\s*(?:art\\.?|artigo|lei|decreto|resolu[cç][aã]o|s[uú]mula|provimento|instru[cç][aã]o|par[aá]grafo|inciso|caput|al[ií]nea|decis[aã]o|despacho|senten[cç]a|ac[oó]rd[aã]o|liminar|ju[ií]zo|parecer|manifesta[cç][aã]o|of[ií]cio|mandado|certid[aã]o|peti[cç][aã]o|ato|comando|pronunciamento|termo|julgado|laudo|per[ií]cia|den[uú]ncia|queixa|recurso|agravo|apela[cç][aã]o|embargos|promo[cç][aã]o|cota|voto|relat[oó]rio|portaria|edital|alvar[aá]|guia|auto|pe[cç]a|acordo|ata|inqu[ée]rito|boletim|representa[cç][aã]o|requerimento|pedido|medida|ordem|determina[cç][aã]o)(?![A-Za-zÀ-ÖØ-öø-ÿ])|al\\.\\s*(?:["\'«]?[a-z]["\'»]?(?=[\\s,;.)]|$)))';
   const RE_END_RUA = new RegExp(`${LB}${NAO_RUA_FORENSE}${TIPO_VIA}\\s+(?=[${L}0-9])`, 'gi');
   const RE_END_PREFIXO = new RegExp(
     `${LB}(?:residente\\s+(?:e\\s+domiciliad[oa]s?\\s+)?(?:n[ao]|em|[àa])|domiciliad[oa]s?\\s+(?:n[ao]|em|[àa])|resid[eê]ncia|endere[cç]o(?:\\s+(?:residencial|profissional|atualizado|completo))?|domic[ií]lio|logradouro|com\\s+endere[cç]o\\s+(?:n[ao]|em|[àa]))${NL}`,
@@ -389,6 +390,10 @@
   }
   function validarEnd(e) {
     if (!e || e.length < 12 || e.length > 160) return false;
+    if (/[\u0000-\u001F\u007F-\u009F\uFFFD÷©®™£¥§¬±×¦¨´¸¼½¾¤¶]/.test(e)) return false;
+    const semEsp = e.replace(/\s+/g, '');
+    const lixo = (semEsp.match(/[^A-Za-zÀ-ÖØ-öø-ÿ0-9,.\-\/ºª°()'"&]/g) || []).length;
+    if (semEsp.length > 0 && (lixo / semEsp.length) > 0.15) return false;
     if (!(/\d/.test(e) || /s\/?n/i.test(e))) return false;
     if (!RE_TRES_LETRAS.test(e)) return false;
     return !contemReservada(e, RESERV_END);

@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.1'; } catch (e) { return '4.7.1'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.2'; } catch (e) { return '4.7.2'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -1927,6 +1927,30 @@
       });
       return t;
     }
+    // Rejeita arquivos binários não suportados (DOCX/ZIP, DOC/XLS OLE2, PNG/JPG/GIF, GZIP, RAR, 7z ou bytes binários) para nunca alimentar lixo ao DOMParser/parser
+    const ehBinarioNaoTexto = (buf, ct) => {
+      if (!buf || buf.byteLength < 4) return false;
+      const b = new Uint8Array(buf, 0, Math.min(buf.byteLength, 512));
+      if ((b[0] === 0x50 && b[1] === 0x4b && (b[2] === 0x03 || b[2] === 0x05 || b[2] === 0x07)) // ZIP/DOCX/XLSX/ODT
+        || (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) // OLE2 (.doc/.xls/.ppt)
+        || (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) // PNG
+        || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) // JPEG
+        || (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) // GIF
+        || (b[0] === 0x1f && b[1] === 0x8b) // GZIP
+        || (b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 && b[3] === 0x21) // RAR
+        || (b[0] === 0x37 && b[1] === 0x7a && b[2] === 0xbc && b[3] === 0xaf)) { // 7z
+        return true;
+      }
+      if (/^(?:image|audio|video|font)\/|zip|msword|officedocument|opendocument|excel|powerpoint/i.test(ct || '')) return true;
+      let ctrl = 0;
+      for (let i = 0; i < b.length; i++) {
+        const v = b[i];
+        if (v === 0x00) return true;
+        if ((v < 0x09) || (v >= 0x0e && v < 0x20) || v === 0x7f) ctrl++;
+      }
+      return b.length >= 32 && (ctrl / b.length) > 0.1;
+    };
+    if (ehBinarioNaoTexto(r.buf, r.ct)) return '';
     const base = r.url || url;
     const html = decodificar(r.buf, r.ct);
     const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -2175,7 +2199,7 @@
     const selAnexos = A.obterSeletorAnexos(adapterAtivo);
     const mapa = new Map();
 
-    const SELETOR_CHROME_SITE = 'header, nav, footer, aside, [role="banner"], [role="navigation"], [role="contentinfo"], .navbar, .nav-menu, .mega-menu, .menu-principal, .rodape, #header, #footer, #nav, #menu, .breadcrumb';
+    const SELETOR_CHROME_SITE = 'header, nav, footer, aside, [role="banner"], [role="navigation"], [role="contentinfo"], .navbar, .nav-menu, .mega-menu, .menu-wrapper, .menu-principal, [class*="mega-menu"], [class*="menu-mobile"], [class*="offcanvas"], .rodape, #header, #footer, #nav, #menu, .breadcrumb';
 
     documentosAcessiveis().forEach((docItem) => {
       const locItem = (docItem.defaultView && docItem.defaultView.location) || location;
@@ -3655,6 +3679,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.2', [
+        'Proteção contra arquivos binários e lixo em endereços/filiação: anexos binários não suportados (ZIP/DOCX/OLE2/imagens/octet-stream) são descartados antes do DOMParser (fim de endereços com caracteres corrompidos), "R. Art. 49..." e símbolos mojibake são bloqueados no validador de endereços e termos de tabelas arquivísticas ("Parto Suposto", "Maternidade Registros") são filtrados da filiação.',
+        'TJRS & Portais Wrapper: ampliado o filtro de menus WordPress/offcanvas no coletor de anexos (garantindo recarga limpa da blindagem de /institucional/ e iframe consulta.tjrs.jus.br/consulta-processual/).'
+      ]],
       ['4.7.1', [
         'Rede, Downloads & OCR (Bloco 1): corrigido download 3xx no Service Worker MV3 (redirect:"follow" com validação pós-redirect), curva de contraste contínua + histograma percentil 1%/99% no OCR (sem halos em dígitos de CPF/CNJ), cancelamento instantâneo de workers sem trava de 45s, proteção contra vazamento de jobsAtivos/RAM na fila, limite de bytes real na filaBoot e decodificação automática Latin-1/Windows-1252 em portais legados.',
         'Precisão Jurídica — Parser & Velvet (Bloco 2): corrigidos "art. 217 - A" (estupro de vulnerável), folhas "(fls. 121)" não viram mais crimes, listas compostas de artigos não misturam parágrafos, 2º "Diante do exposto" não apaga condenação, pena rejeitada não sobrescreve pena definitiva, leitura de pena sem a palavra literal "pena", bloqueio de falsos positivos (extinção cível, incidente procedente, baixa pós-trânsito), tabela de apensos na capa (ehCapa) sem cortar em "Classe", e-mails em CAIXA ALTA, sufixo "FILHO", CEPs com ponto, Lei 7.716 art. 2º-A (injúria racial) e Lei 13.869/19.',
