@@ -1,4 +1,4 @@
-// Izanagi v4.7.1 — Service Worker (BG_FETCH anti-CORS + Motor de Vínculos de Sessão + OCR Local Offscreen)
+// Izanagi v4.7.3 — Service Worker (BG_FETCH anti-CORS + Motor de Vínculos de Sessão Cirúrgico + OCR Local Offscreen)
 'use strict';
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -320,16 +320,30 @@ function digitosBaseDoc(docStr) {
   const semAno = limpo.replace(/[-/.](?:(?:19|20)\d{2}|\d{2})$/, '');
   return semAno.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 }
+function docTemAno(docStr) {
+  const norm = normDocId(docStr);
+  return /(?:^|\/)(?:19|20)\d{2}(?:$|\/)/.test(norm);
+}
 function docTemEspecificidade(docStr) {
   const base = digitosBaseDoc(docStr);
-  return base.length >= 4;
+  return base.length >= 4 && docTemAno(docStr);
+}
+function docEspecificidadeMedia(docStr) {
+  const base = digitosBaseDoc(docStr);
+  return base.length >= 3 && docTemAno(docStr);
 }
 function docAltaEntropia(docStr) {
   const base = digitosBaseDoc(docStr);
-  return base.length >= 6;
+  return base.length >= 6 && docTemAno(docStr);
 }
 
-const RE_REU_LIXO = /\b(?:POLO\s+ATIVO|POLO\s+PASSIVO|PARTE\s+AUTORA|PARTE\s+RE|PESSOA\s+FISICA|PESSOA\s+JURIDICA|TERCEIRO\s+INTERESSADO|OUTRO\s+PARTICIPANTE|REPRESENTANTE\s+LEGAL|NOME\s+DA\s+PARTE|TIPO\s+DE\s+PARTE|DADOS\s+DAS\s+PARTES|PARTES\s+E\s+REPRESENTANTES|SEM\s+INFORMACAO|NAO\s+CONSTA|NAO\s+INFORMAD[OA]|SEGREDO\s+DE\s+JUSTICA)\b/i;
+const RE_REU_LIXO = /\b(?:POLO\s+ATIVO|POLO\s+PASSIVO|PARTE\s+AUTORA|PARTE\s+RE|PESSOA\s+FISICA|PESSOA\s+JURIDICA|TERCEIRO\s+INTERESSADO|OUTRO\s+PARTICIPANTE|REPRESENTANTE\s+LEGAL|NOME\s+DA\s+PARTE|TIPO\s+DE\s+PARTE|DADOS\s+DAS\s+PARTES|PARTES\s+E\s+REPRESENTANTES|SEM\s+INFORMACAO|NAO\s+CONSTA|NAO\s+INFORMAD[OA]|SEGREDO\s+DE\s+JUSTICA|MINISTERIO\s+PUBLICO|JUSTICA\s+PUBLICA|DEFENSORIA\s+PUBLICA|FAZENDA\s+PUBLICA|UNIAO\s+FEDERAL|ESTADO\s+D[AEO]|MUNICIPIO\s+D[AEO]|PREFEITURA\s+MUNICIPAL|AUTORIDADE\s+POLICIAL|DELEGACIA\s+DE\s+POLICIA|POLICIA\s+(?:CIVIL|MILITAR|FEDERAL)|INSTITUTO\s+NACIONAL|INSS|BANCO\s+CENTRAL)\b/i;
+
+function ehNomeParteValido(n) {
+  const limpo = String(n || '').trim();
+  if (limpo.length < 6 || RE_REU_LIXO.test(limpo)) return false;
+  return limpo.split(/\s+/).filter((p) => p.length >= 2).length >= 2;
+}
 
 function cruzarProcessos(atual, mapa) {
   const vinculos = [];
@@ -345,75 +359,66 @@ function cruzarProcessos(atual, mapa) {
     const pOutro = extrairPartesCNJ(cnjOutro);
     const mesmoTribunal = !!(pAtual.tr && pOutro.tr && pAtual.tr === pOutro.tr);
     const mesmaComarca = !!(mesmoTribunal && pAtual.comarca && pOutro.comarca && pAtual.comarca === pOutro.comarca);
-    const diffAnos = (pAtual.ano && pOutro.ano) ? Math.abs(pAtual.ano - pOutro.ano) : 99;
 
-    // 1. Parte em comum (réu / corréus / CPF) — NUNCA gera vínculo forte sozinha!
-    const reusComum = intersecao(atual.reus, outro.reus).filter((n) => !RE_REU_LIXO.test(n));
+    const cron = avaliarCronologiaClasses(atual.classe, outro.classe, pAtual.ano, pOutro.ano);
+    const classesComp = cron.complementar;
+    const cronologiaIncompativel = cron.incompativel;
+
+    // 1. Parte real em comum (réu com nome completo >= 2 palavras, sem entes públicos, ou CPF validado)
+    const reusComum = intersecao(atual.reus, outro.reus).filter(ehNomeParteValido);
     const cpfsComum = intersecao(atual.cpfs, outro.cpfs);
     const temMesmaParte = reusComum.length > 0 || cpfsComum.length > 0;
 
-    // 2. Identificadores objetivos do mesmo fato (BO/RDO/REDS, IP/IPL/TCO, apenso/vínculo explícito, citação mútua)
+    // 2. Identificadores objetivos do mesmo fato (exigem ano + entropia real; nunca BO/IP genérico)
     const bosComum = intersecaoDocs(atual.bos, outro.bos);
-    if (bosComum.length) {
-      const boForte = (bosComum.some(docTemEspecificidade) && temMesmaParte) || (bosComum.some(docAltaEntropia) && mesmaComarca);
-      if (boForte) {
-        forte = true;
-        score += 120;
-        motivos.push(`mesmo ${bosComum.slice(0, 2).join(', ')}`);
-      } else if (mesmoTribunal || temMesmaParte) {
-        score += 55;
-        motivos.push(`possível mesmo ${bosComum.slice(0, 2).join(', ')}`);
-      }
+    const boForte = !cronologiaIncompativel && bosComum.length > 0 && (
+      (bosComum.some(docTemEspecificidade) && temMesmaParte && mesmoTribunal) ||
+      (bosComum.some(docAltaEntropia) && mesmaComarca)
+    );
+    const boProvavel = !boForte && !cronologiaIncompativel && bosComum.length > 0
+      && bosComum.some(docEspecificidadeMedia) && temMesmaParte && mesmaComarca && classesComp;
+
+    if (boForte) {
+      forte = true;
+      score += 120;
+      motivos.push(`mesmo ${bosComum.slice(0, 2).join(', ')}`);
+    } else if (boProvavel) {
+      score += 70;
+      motivos.push(`mesmo ${bosComum.slice(0, 2).join(', ')}`);
     }
 
     const ipsComum = intersecaoDocs(atual.ips, outro.ips);
-    if (ipsComum.length) {
-      const ipForte = (ipsComum.some(docTemEspecificidade) && temMesmaParte) || (ipsComum.some(docAltaEntropia) && mesmaComarca);
-      if (ipForte) {
-        forte = true;
-        score += 120;
-        motivos.push(`mesmo ${ipsComum.slice(0, 2).join(', ')}`);
-      } else if (mesmoTribunal || temMesmaParte) {
-        score += 55;
-        motivos.push(`possível mesmo ${ipsComum.slice(0, 2).join(', ')}`);
-      }
+    const ipForte = !cronologiaIncompativel && ipsComum.length > 0 && (
+      (ipsComum.some(docTemEspecificidade) && temMesmaParte && mesmoTribunal) ||
+      (ipsComum.some(docAltaEntropia) && mesmaComarca)
+    );
+    const ipProvavel = !ipForte && !cronologiaIncompativel && ipsComum.length > 0
+      && ipsComum.some(docEspecificidadeMedia) && temMesmaParte && mesmaComarca && classesComp;
+
+    if (ipForte) {
+      forte = true;
+      score += 120;
+      motivos.push(`mesmo ${ipsComum.slice(0, 2).join(', ')}`);
+    } else if (ipProvavel) {
+      score += 70;
+      motivos.push(`mesmo ${ipsComum.slice(0, 2).join(', ')}`);
     }
 
-    // Vínculo explícito detectado pelo Escrivão/Processo Principal (apenso, origem, precatória, execução, incidente)
+    // 3. Vínculo explícito detectado na capa/autos (apenso, origem, precatória, execução, incidente) ou citação mútua com mesma parte
     const vincOutro = (atual.cnjsVinculados || []).includes(cnjOutro);
     const outroVinc = (outro.cnjsVinculados || []).includes(atual.cnj);
     const citaOutro = (atual.cnjsCitados || []).includes(cnjOutro);
     const outroCita = (outro.cnjsCitados || []).includes(atual.cnj);
+    const citacaoUnilateral = (citaOutro || outroCita) && !(vincOutro || outroVinc) && !(citaOutro && outroCita);
 
     if (vincOutro || outroVinc) {
       forte = true;
       score += 115;
-      motivos.push(vincOutro && outroVinc ? 'apenso/vínculo mútuo nos autos' : (vincOutro ? 'apenso/relacionado nos autos deste processo' : 'este processo consta como apenso/origem no outro'));
-    } else if (citaOutro && outroCita) {
+      motivos.push(vincOutro && outroVinc ? 'apenso/vínculo mútuo nos autos' : (vincOutro ? 'apenso/origem confirmado nos autos' : 'este processo consta como apenso/origem no outro'));
+    } else if (citaOutro && outroCita && temMesmaParte && mesmoTribunal && !cronologiaIncompativel) {
       forte = true;
       score += 105;
       motivos.push('citação mútua nos autos');
-    } else if (citaOutro || outroCita) {
-      // Citação unilateral de CNJ solto (ex.: FAC / certidão de antecedentes) NÃO vira forte sozinha!
-      score += 40;
-      motivos.push(citaOutro ? 'CNJ citado nos autos (conferir se não é antecedente/FAC)' : 'este CNJ é citado no outro processo');
-    }
-
-    if (reusComum.length >= 2) {
-      score += 45;
-      motivos.push(`mesmos corréus (${reusComum.slice(0, 3).join(', ')})`);
-    } else if (reusComum.length === 1) {
-      score += 20;
-      motivos.push(`mesmo réu (${reusComum[0]})`);
-    } else if (cpfsComum.length) {
-      score += 20;
-      motivos.push(`mesmo CPF (${cpfsComum[0]})`);
-    }
-
-    const datasComum = intersecao(atual.datasMovs, outro.datasMovs);
-    if (datasComum.length >= 2) {
-      score += Math.min(50, datasComum.length * 12);
-      motivos.push(`${datasComum.length} movs nas mesmas datas (${datasComum.slice(0, 3).join(', ')})`);
     }
 
     const jOutro = normJuizo(outro.juizo);
@@ -424,77 +429,64 @@ function cruzarProcessos(atual, mapa) {
       jAtual === jOutro ||
       (jAtual.length >= 14 && jOutro.length >= 14 && (jAtual.includes(jOutro) || jOutro.includes(jAtual)))
     ));
-    if (mesmaVara) {
+
+    // Nível PROVÁVEL cirúrgico: ZERO heurística de datas/vara/artigos/corréus isolados!
+    // Só aprova por: (a) citação unilateral + mesma parte + classes complementares + mesma comarca/vara, OU (b) BO/IP médio com ano + mesma parte + mesma comarca + classes complementares.
+    const citacaoProvavel = !forte && !cronologiaIncompativel && citacaoUnilateral && temMesmaParte && mesmoTribunal && classesComp && (mesmaComarca || mesmaVara);
+    if (citacaoProvavel) {
+      score += 65;
+      motivos.push(citaOutro ? 'CNJ citado nos autos' : 'este CNJ é citado no outro processo');
+    }
+    const aprovadoProvavel = !forte && (citacaoProvavel || boProvavel || ipProvavel);
+
+    // Nível IDENTIDADE cirúrgico (separado de apenso): exige mesma parte + mesma OAB real + mesmo tribunal ou CPF confirmado
+    const oabsComum = intersecao(atual.oabs, outro.oabs);
+    const outroTemCpf = (outro.cpfs || []).length > 0;
+    const atualTemCpf = (atual.cpfs || []).length > 0;
+    const aprovadoIdentidade = !forte && !aprovadoProvavel && temMesmaParte && oabsComum.length > 0 && (mesmoTribunal || cpfsComum.length > 0 || outroTemCpf || atualTemCpf);
+
+    if (!forte && !aprovadoProvavel && !aprovadoIdentidade) continue;
+
+    // Contexto complementar (só exibido depois que o vínculo já passou na trava de prova objetiva)
+    if (cpfsComum.length) {
       score += 20;
-      motivos.push('mesma vara/juízo');
-    } else if (mesmaComarca && temMesmaParte) {
-      score += 10;
-      motivos.push('mesma comarca');
-    }
-
-    const artComum = intersecao(atual.artigos, outro.artigos);
-    if (artComum.length) {
+      motivos.push(`mesmo CPF (${cpfsComum[0]})`);
+    } else if (reusComum.length >= 2) {
       score += 15;
-      motivos.push(`mesmo(s) artigo(s) (${artComum.slice(0, 2).join(', ')})`);
+      motivos.push(`mesmos corréus (${reusComum.slice(0, 2).join(', ')})`);
+    } else if (reusComum.length === 1) {
+      score += 10;
+      motivos.push(`mesmo réu (${reusComum[0]})`);
     }
-
-    const cron = avaliarCronologiaClasses(atual.classe, outro.classe, pAtual.ano, pOutro.ano);
-    const classesComp = cron.complementar;
-    const cronologiaIncompativel = cron.incompativel;
+    if (aprovadoIdentidade || (oabsComum.length > 0 && temMesmaParte)) {
+      score += 25;
+      motivos.push(`mesma OAB (${oabsComum.slice(0, 2).join(' · ')})`);
+    }
     if (classesComp) {
       score += 15;
       motivos.push(`classes complementares (${atual.classe} ↔ ${outro.classe})`);
-    } else if (cronologiaIncompativel) {
-      score = Math.max(0, score - 25);
-      motivos.push(`ano incompatível (${outro.classe} ${pOutro.ano} × ${atual.classe} ${pAtual.ano} — provável outro feito/antecedente)`);
+    }
+    if (mesmaVara) {
+      score += 10;
+      motivos.push('mesma vara/juízo');
     }
 
-    // Mesmo advogado / OAB (forte indício de identidade da parte em casos cíveis/criminais, sem misturar com processo apenso!)
-    const oabsComum = intersecao(atual.oabs, outro.oabs);
-    const advsComum = intersecao(atual.advogados, outro.advogados);
-    const mesmoAdvogado = oabsComum.length > 0 || advsComum.length > 0;
-    if (temMesmaParte && mesmoAdvogado) {
-      const listaAdv = [...oabsComum.slice(0, 2), ...advsComum.slice(0, 2)].slice(0, 2).join(' · ');
-      motivos.push(`mesmo advogado (${listaAdv})`);
-      score += oabsComum.length ? 30 : 20;
-    }
-
-    // Classificação rigorosa em 3 níveis de apenso/vínculo + nível separado 'identidade' (mesmo advogado):
-    // - FORTE: BO/IP específico + mesmo tribunal/parte, OU apenso/origem explícito, OU citação mútua.
-    // - PROVÁVEL: citação unilateral + mesma parte + contexto local/complementar (desde que cronologia não seja incompatível), OU mesmos corréus + mesma comarca/época, OU >=3 datas parelhas + mesma comarca/vara/classes.
-    // - IDENTIDADE: mesma parte + mesmo advogado/OAB (não é apenso — ajuda a confirmar homônimo/identidade!).
-    // - FRACO: citação unilateral solta (pode ser FAC/antecedente), OU mesma parte + mesma comarca + (vara/classes/artigos/2+ datas) sem BO/IP/apenso.
-    const citacaoUnilateral = (citaOutro || outroCita) && !(vincOutro || outroVinc) && !(citaOutro && outroCita);
-    const aprovadoProvavel = !forte && !cronologiaIncompativel && (
-      (citacaoUnilateral && temMesmaParte && (mesmaComarca || mesmaVara || classesComp || datasComum.length >= 2)) ||
-      (temMesmaParte && reusComum.length >= 2 && (mesmaComarca || mesmaVara || diffAnos <= 2)) ||
-      (temMesmaParte && datasComum.length >= 3 && mesmoTribunal && (classesComp || artComum.length > 0 || ((mesmaComarca || mesmaVara) && diffAnos <= 3))) ||
-      (temMesmaParte && (bosComum.length > 0 || ipsComum.length > 0))
-    );
-    const aprovadoIdentidade = !forte && !aprovadoProvavel && temMesmaParte && mesmoAdvogado;
-    const aprovadoFraco = !forte && !aprovadoProvavel && !aprovadoIdentidade && (
-      citacaoUnilateral ||
-      (!cronologiaIncompativel && temMesmaParte && mesmaComarca && (mesmaVara || (classesComp && diffAnos <= 3) || (artComum.length > 0 && datasComum.length >= 2) || datasComum.length >= 2))
-    );
-
-    if (forte || aprovadoProvavel || aprovadoIdentidade || aprovadoFraco) {
-      const nivel = forte ? 'forte' : (aprovadoProvavel ? 'provavel' : (aprovadoIdentidade ? 'identidade' : 'fraco'));
-      vinculos.push({
-        cnj: cnjOutro,
-        url: outro.url || '',
-        classe: outro.classe || '',
-        juizo: outro.juizo || '',
-        nivel,
-        score,
-        motivos,
-        outroTemCpf: (outro.cpfs || []).length > 0
-      });
-    }
+    const nivel = forte ? 'forte' : (aprovadoProvavel ? 'provavel' : 'identidade');
+    vinculos.push({
+      cnj: cnjOutro,
+      url: outro.url || '',
+      classe: outro.classe || '',
+      juizo: outro.juizo || '',
+      nivel,
+      score,
+      motivos,
+      outroTemCpf
+    });
   }
 
-  const pesoNivel = { forte: 4, provavel: 3, identidade: 2, fraco: 1 };
+  const pesoNivel = { forte: 3, provavel: 2, identidade: 1 };
   vinculos.sort((a, b) => (pesoNivel[b.nivel] - pesoNivel[a.nivel]) || (b.score - a.score));
-  return vinculos.slice(0, 8);
+  return vinculos.slice(0, 6);
 }
 
 const HOSTS_BG_PERMITIDOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
@@ -536,7 +528,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         juizo: fp.juizo || prev.juizo || '',
         bos: unirUnicos(prev.bos, fp.bos, 20),
         ips: unirUnicos(prev.ips, fp.ips, 20),
-        reus: unirUnicos(prev.reus, fp.reus, 25).filter((n) => !RE_REU_LIXO.test(n)),
+        reus: unirUnicos(prev.reus, fp.reus, 25).filter(ehNomeParteValido),
         advogados: unirUnicos(prev.advogados, fp.advogados, 20),
         oabs: unirUnicos(prev.oabs, fp.oabs, 20),
         cpfs: unirUnicos(prev.cpfs, fp.cpfs, 15),
