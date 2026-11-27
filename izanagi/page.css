@@ -46,6 +46,10 @@
   vertical-align: middle;
   cursor: pointer;
   letter-spacing: 0.2px;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   transition: transform 0.12s ease, filter 0.12s ease;
 }
 .izanagi-doc-tag:hover {

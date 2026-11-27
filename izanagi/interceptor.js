@@ -1,4 +1,4 @@
-// Izanagi v4.0.2 — interceptador de rede (roda no mundo MAIN, em document_start).
+// Izanagi v4.7.1 — interceptador de rede (roda no mundo MAIN, em document_start).
 // Só repassa respostas úteis (PDF, HTML, JSON, XML, texto) e com limite de tamanho.
 (function () {
   'use strict';
@@ -140,14 +140,36 @@
       try {
         if (transfer && transfer.length) window.postMessage(payload, TARGET_ORIGIN, transfer);
         else window.postMessage(payload, TARGET_ORIGIN);
-      } catch (e) {}
-      return;
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
-    const tam = (payload && payload.buf && payload.buf.byteLength) || (payload && payload.texto && payload.texto.length) || 256;
+    const tam = (payload && ((payload.buffer && payload.buffer.byteLength) || (payload.buf && payload.buf.byteLength))) || (payload && payload.texto && payload.texto.length) || 256;
     if (filaBoot.length < MAX_BOOT_ITENS && (bootBytes + tam) <= MAX_BOOT_BYTES) {
       filaBoot.push({ payload, transfer });
       bootBytes += tam;
+      return true;
     }
+    return false;
+  }
+
+  function decodificarBuf(buf, ct) {
+    const mCs = /charset\s*=\s*['"]?([a-z0-9._-]+)/i.exec(ct || '');
+    const cs = mCs ? mCs[1].toLowerCase() : '';
+    if (cs && /^(?:iso-?8859-?1|latin-?1|windows-?1252|cp1252)$/i.test(cs)) {
+      try { return new TextDecoder('windows-1252').decode(buf); } catch (e) {}
+    }
+    let txt = '';
+    try {
+      txt = new TextDecoder(cs || 'utf-8').decode(buf);
+    } catch (e) {
+      txt = new TextDecoder('utf-8').decode(buf);
+    }
+    if (!cs && txt.indexOf('\uFFFD') >= 0) {
+      try { return new TextDecoder('windows-1252').decode(buf); } catch (e) {}
+    }
+    return txt;
   }
 
   let silenciarAbertura = false;
@@ -163,7 +185,7 @@
   }
 
   function enviar(obj, transfer) {
-    postarOuEnfileirar(Object.assign({ __izanagi: true, tipo: 'NET' }, obj), transfer);
+    return postarOuEnfileirar(Object.assign({ __izanagi: true, tipo: 'NET' }, obj), transfer);
   }
   function ehPDF(buf) {
     if (!buf || buf.byteLength < 4) return false;
@@ -171,8 +193,8 @@
     return b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
   }
   const pdfsRecentes = new Map();
-  function jaEnviouPdfBin(buf) {
-    if (!buf || buf.byteLength < 8) return false;
+  function assinaturaPdfBin(buf) {
+    if (!buf || buf.byteLength < 8) return '';
     const n = buf.byteLength;
     const u = new Uint8Array(buf);
     let sig = String(n) + ':';
@@ -185,21 +207,23 @@
     sig += ':';
     const s = Math.max(0, n - 16);
     for (let i = s; i < n; i++) sig += u[i].toString(16).padStart(2, '0');
+    return sig;
+  }
+  function enviarBuffer(buf, url, reqHref) {
+    if (!buf || buf.byteLength > MAX_BIN || !ehPDF(buf)) return;
+    const sig = assinaturaPdfBin(buf);
     const agora = Date.now();
     for (const [k, ts] of pdfsRecentes) {
       if (agora - ts > 5000) pdfsRecentes.delete(k);
     }
-    if (pdfsRecentes.has(sig)) return true;
-    if (pdfsRecentes.size >= 30) {
-      const firstKey = pdfsRecentes.keys().next().value;
-      if (firstKey !== undefined) pdfsRecentes.delete(firstKey);
-    }
-    pdfsRecentes.set(sig, agora);
-    return false;
-  }
-  function enviarBuffer(buf, url, reqHref) {
-    if (buf && buf.byteLength <= MAX_BIN && ehPDF(buf) && !jaEnviouPdfBin(buf)) {
-      enviar({ kind: 'pdf', url: url, reqHref: reqHref || '', buffer: buf }, [buf]);
+    if (sig && pdfsRecentes.has(sig)) return;
+    const ok = enviar({ kind: 'pdf', url: url, reqHref: reqHref || '', buffer: buf }, [buf]);
+    if (ok && sig) {
+      if (pdfsRecentes.size >= 30) {
+        const firstKey = pdfsRecentes.keys().next().value;
+        if (firstKey !== undefined) pdfsRecentes.delete(firstKey);
+      }
+      pdfsRecentes.set(sig, agora);
     }
   }
   function enviarTexto(t, ct, url, extra) {
@@ -269,7 +293,7 @@
       if (len > MAX_BIN) return null;
       return { modo: 'bin', u, ct, ehApiProc };
     }
-    if (/html|json|xml|text\/plain/i.test(ct) || ehApiProc) {
+    if (/html|json|xml|rtf|text\/plain/i.test(ct) || /\.rtf(?:[?#]|$)/i.test(u) || ehApiProc) {
       if (len > MAX_TXT) return null;
       return { modo: 'txt', u, ct, ehApiProc };
     }
@@ -285,7 +309,7 @@
           enviarBuffer(buf, u, reqHref);
         } else if (ehApiProc && buf.byteLength > 10 && buf.byteLength <= MAX_TXT) {
           try {
-            const t = new TextDecoder('utf-8').decode(buf);
+            const t = decodificarBuf(buf, ct);
             const ctTxt = /^\s*[\[{]/.test(t) ? 'application/json' : (/^\s*</.test(t) ? 'text/html' : 'text/plain');
             if (reqBodyP) {
               reqBodyP.then((rb) => {
@@ -301,7 +325,7 @@
     } else if (modo === 'txt') {
       lerBufComLimite(respClone, MAX_TXT).then((buf) => {
         if (!buf) return;
-        const t = new TextDecoder('utf-8').decode(buf);
+        const t = decodificarBuf(buf, ct);
         const ctFinal = ct || (/^\s*[\[{]/.test(t || '') ? 'application/json' : 'text/plain');
         if (reqBodyP) {
           reqBodyP.then((rb) => {
@@ -365,7 +389,8 @@
       let sUrl = rawUrl;
       try { sUrl = new URL(rawUrl, reqHref || window.location.href).href; } catch (e) {}
       if (tipo === '' || tipo === 'text') {
-        if (IGNORAR_EXT_ESTATICA.test(sUrl) && !/html|json|xml|text\/plain/i.test(ct)) return;
+        if (/pdf|octet-stream|binary/i.test(ct)) return;
+        if (IGNORAR_EXT_ESTATICA.test(sUrl) && !/html|json|xml|rtf|text\/plain/i.test(ct)) return;
         enviarTexto(this.responseText, ct, sUrl, { reqHref });
       } else if (tipo === 'json' && this.response != null) {
         const sJson = JSON.stringify(this.response);
@@ -605,15 +630,21 @@
   }
 
   // Detecta navegação SPA instantânea (Jusbrasil, Juspro, TJMT, TJRJ, TJPA, PJe 2.x) para evitar mistura entre processos
+  const pathDeHref = (h) => { try { return new URL(h).pathname; } catch (e) { return (window.location && window.location.pathname) || ''; } };
   let ultimoHrefSpa = window.location.href;
+  let ultimoPathSpa = pathDeHref(ultimoHrefSpa);
   function notificarUrlMudou() {
     const agora = window.location.href;
     if (agora === ultimoHrefSpa) return;
     ultimoHrefSpa = agora;
-    // Ao mudar de rota SPA, libera o modo silencioso para não bloquear cliques manuais do usuário
-    silenciarCount = 0;
-    silenciarAbertura = false;
-    clearTimeout(silenciarWatchdog);
+    const novoPath = pathDeHref(agora);
+    // Só libera o modo silencioso quando há mudança real de rota/pathname (evita desligar em ?docId=/#hash de cliques internos)
+    if (novoPath !== ultimoPathSpa) {
+      ultimoPathSpa = novoPath;
+      silenciarCount = 0;
+      silenciarAbertura = false;
+      clearTimeout(silenciarWatchdog);
+    }
     postarOuEnfileirar({ __izanagi: true, tipo: 'URL_MUDOU', href: agora });
   }
   try {

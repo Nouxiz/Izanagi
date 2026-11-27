@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const SEM_PAINEL = 'Abra uma página de tribunal (.jus.br), Jusbrasil ou Juspro e recarregue a aba para usar o Izanagi.';
+const SEM_PAINEL = 'Abra uma página de tribunal (.jus.br), Jusbrasil, Juspro ou Escavador e recarregue a aba para usar o Izanagi.';
 try {
   const ver = chrome.runtime.getManifest && chrome.runtime.getManifest().version;
   if (ver && $('popup-title-txt')) $('popup-title-txt').textContent = `Izanagi v${ver}`;
@@ -38,7 +38,8 @@ function mostrarResumo(r) {
     ['Mãe', r.contagens.maes, 'var(--blue)'],
     ['Pai', r.contagens.pais, 'var(--blue)'],
     ['Endereços', r.contagens.enderecos, '#818cf8'],
-    ['PDFs', r.stats.pdfs, 'var(--success-green)']
+    ['PDFs', r.stats.pdfs, 'var(--success-green)'],
+    ['Movs', r.stats.movs, 'var(--blue)']
   ];
   if (r.stats.escaneados) itens.push(['Escaneados', r.stats.escaneados, '#fb923c']);
   if (r.vinculos) itens.push(['Vínculos', r.vinculos, '#38bdf8']);

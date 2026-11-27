@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Izanagi - Investigador de Processos & PDFs",
-  "version": "4.6.1",
+  "version": "4.7.1",
   "minimum_chrome_version": "116",
-  "description": "Extrator de dados cadastrais (CPF/CNPJ validados, mãe, pai, endereço, telefone, e-mail, RG), leitura de certidões e PDFs via PDF.js + OCR local e busca em movimentações (.jus.br, Jusbrasil e Juspro).",
+  "description": "Extrator de dados cadastrais (CPF/CNPJ validados, mãe, pai, endereço, telefone, e-mail, RG), leitura de certidões e PDFs via PDF.js + OCR local e busca em movimentações (.jus.br, Jusbrasil, Juspro e Escavador).",
   "permissions": [
     "storage",
     "offscreen"
@@ -36,7 +36,8 @@
         "https://*.juspro.net.br/*",
         "https://*.juspro.app/*",
         "https://*.juspro.io/*",
-        "https://*.juspro.com/*"
+        "https://*.juspro.com/*",
+        "https://*.escavador.com/*"
       ]
     }
   ],
@@ -59,7 +60,8 @@
         "https://*.juspro.net.br/*",
         "https://*.juspro.app/*",
         "https://*.juspro.io/*",
-        "https://*.juspro.com/*"
+        "https://*.juspro.com/*",
+        "https://*.escavador.com/*"
       ],
       "js": [
         "interceptor.js"
@@ -78,7 +80,8 @@
         "https://*.juspro.net.br/*",
         "https://*.juspro.app/*",
         "https://*.juspro.io/*",
-        "https://*.juspro.com/*"
+        "https://*.juspro.com/*",
+        "https://*.escavador.com/*"
       ],
       "js": [
         "escrivao.js",
@@ -110,6 +113,7 @@
     "https://*.juspro.app/*",
     "https://*.juspro.io/*",
     "https://*.juspro.com/*",
+    "https://*.escavador.com/*",
     "https://*.jus.br/*",
     "http://*.jus.br/*",
     "https://s3.amazonaws.com/*",
@@ -119,8 +123,10 @@
     "https://*.s3.us-east-1.amazonaws.com/*",
     "https://*.s3.us-east-2.amazonaws.com/*",
     "https://*.s3.us-west-2.amazonaws.com/*",
+    "https://s3-us-east-1.amazonaws.com/*",
     "https://*.s3-us-east-1.amazonaws.com/*",
     "https://s3.sa-east-1.amazonaws.com/*",
+    "https://s3-sa-east-1.amazonaws.com/*",
     "https://*.s3-sa-east-1.amazonaws.com/*"
   ]
 }

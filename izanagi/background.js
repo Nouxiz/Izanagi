@@ -1,8 +1,9 @@
-// Izanagi v4.1.0 — Service Worker (BG_FETCH anti-CORS + Motor de Vínculos de Sessão + OCR Local Offscreen)
+// Izanagi v4.7.1 — Service Worker (BG_FETCH anti-CORS + Motor de Vínculos de Sessão + OCR Local Offscreen)
 'use strict';
 
 const MAX_BYTES = 25 * 1024 * 1024;
 let offscreenCriando = null;
+let offscreenFechando = null;
 let ocrJobsAtivos = 0;
 let ocrKeepAliveTimer = null;
 const ocrCancelados = new Set();
@@ -32,6 +33,9 @@ async function pingOffscreen(tentativas) {
 
 async function garantirOffscreenOcr() {
   if (!chrome.offscreen) throw new Error('API offscreen indisponivel');
+  if (offscreenFechando) {
+    try { await offscreenFechando; } catch (e) {}
+  }
   if (!offscreenCriando) {
     offscreenCriando = (async () => {
       const criar = async () => {
@@ -55,10 +59,12 @@ async function garantirOffscreenOcr() {
       }
       if (!jaExiste) await criar();
       if (await pingOffscreen(50)) return;
-      // Recuperação automática: fecha documento offscreen travado e recria 1x
-      try { await chrome.offscreen.closeDocument(); } catch (e) {}
-      await criar();
-      if (await pingOffscreen(50)) return;
+      // Recuperação automática: só recria o offscreen se não houver outro job OCR ativo em paralelo
+      if (ocrJobsAtivos <= 1) {
+        try { await chrome.offscreen.closeDocument(); } catch (e) {}
+        await criar();
+        if (await pingOffscreen(50)) return;
+      }
       throw new Error('offscreen OCR nao respondeu');
     })().finally(() => { offscreenCriando = null; });
   }
@@ -66,12 +72,13 @@ async function garantirOffscreenOcr() {
 }
 
 const HOST_SEM_CREDENCIAIS = /(?:^|\.)(?:storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
+const RE_URL_ASSINADA = /(?:^|[?&])(?:X-Goog-Signature|X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|AWSAccessKeyId)=/i;
 
 function credenciaisSegurasBg(rawUrl, credentials) {
   if (credentials !== 'include') return 'omit';
   try {
     const u = new URL(rawUrl);
-    if (u.protocol !== 'https:' || HOST_SEM_CREDENCIAIS.test(u.hostname)) return 'omit';
+    if (u.protocol !== 'https:' || HOST_SEM_CREDENCIAIS.test(u.hostname) || RE_URL_ASSINADA.test(u.search)) return 'omit';
     return 'include';
   } catch (e) {
     return 'omit';
@@ -91,18 +98,21 @@ async function lerBytesComLimite(resp, maxBytes) {
           total += value.byteLength;
           if (total > maxBytes) {
             try { await reader.cancel(); } catch (e) {}
+            chunks.length = 0;
             return null;
           }
           chunks.push(value);
         }
       }
     } catch (e) {
+      chunks.length = 0;
       try { await reader.cancel(); } catch (e2) {}
       throw e;
     }
     const out = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+    chunks.length = 0;
     return out;
   }
   const buf = await resp.arrayBuffer();
@@ -114,43 +124,36 @@ async function fetchComoB64(url, credentials, externalCtrl) {
   const ctrl = externalCtrl || new AbortController();
   const t = setTimeout(() => ctrl.abort(), 30000);
   try {
-    let curUrl = String(url || '');
-    let curCred = credenciaisSegurasBg(curUrl, credentials);
-    let redirected = false;
-    let resp = null;
-    // Valida cada redirect manualmente ANTES de seguir (previne SSRF / vazamento de cookies)
-    for (let hop = 0; hop < 6; hop++) {
-      if (!urlPermitidaBg(curUrl)) return { ok: false, status: 403, error: 'redirect nao permitido' };
-      resp = await fetch(curUrl, { credentials: curCred, redirect: 'manual', signal: ctrl.signal });
-      if (resp.status >= 300 && resp.status < 400 && resp.headers && resp.headers.get('location')) {
-        const nextUrl = new URL(resp.headers.get('location'), curUrl).href;
-        if (!urlPermitidaBg(nextUrl)) return { ok: false, status: 403, error: 'redirect nao permitido' };
-        if (new URL(nextUrl).origin !== new URL(curUrl).origin) curCred = 'omit';
-        curUrl = nextUrl;
-        redirected = true;
-        continue;
-      }
-      break;
+    const curUrl = String(url || '');
+    if (!urlPermitidaBg(curUrl)) return { ok: false, status: 403, error: 'url nao permitida' };
+    const curCred = credenciaisSegurasBg(curUrl, credentials);
+    // Usa redirect:'follow' porque redirect:'manual' em Chromium MV3 retorna sempre 'opaqueredirect' (status 0)
+    const resp = await fetch(curUrl, { credentials: curCred, redirect: 'follow', signal: ctrl.signal });
+    const finalUrl = (resp && resp.url) || curUrl;
+    if (finalUrl && !urlPermitidaBg(finalUrl)) {
+      try { if (resp && resp.body) await resp.body.cancel(); } catch (e) {}
+      return { ok: false, status: 403, error: 'redirect nao permitido' };
     }
     if (!resp || !resp.ok) return { ok: false, status: (resp && resp.status) || 0 };
-    const finalUrl = resp.url || curUrl;
-    if (finalUrl && !urlPermitidaBg(finalUrl)) return { ok: false, status: 403, error: 'redirect nao permitido' };
     const len = Number((resp.headers && resp.headers.get('content-length')) || 0);
     if (len > MAX_BYTES) return { ok: false, status: 413 };
-    const bytes = await lerBytesComLimite(resp, MAX_BYTES);
+    let bytes = await lerBytesComLimite(resp, MAX_BYTES);
     if (!bytes) return { ok: false, status: 413 };
     const partes = [];
     const CHUNK = 0x8000;
     for (let i = 0; i < bytes.length; i += CHUNK) {
       partes.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
     }
+    bytes = null;
+    const binStr = partes.join('');
+    partes.length = 0;
     return {
       ok: true,
       status: resp.status,
       ct: (resp.headers && resp.headers.get('content-type')) || '',
       url: finalUrl,
-      redirected: redirected || !!resp.redirected,
-      b64: btoa(partes.join(''))
+      redirected: !!resp.redirected,
+      b64: btoa(binStr)
     };
   } catch (e) {
     return { ok: false, error: (e && e.message) || 'fetch error' };
@@ -298,14 +301,10 @@ async function salvarSessao(mapa) {
     }
     await chrome.storage.session.set({ [SESSION_KEY]: finalMapa });
   } catch (e) {
-    try {
-      finalMapa = Object.fromEntries(
-        Object.entries(mapa).sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0)).slice(0, Math.max(10, Math.floor(MAX_PROCS_SESSAO / 2)))
-      );
-      await chrome.storage.session.set({ [SESSION_KEY]: finalMapa });
-    } catch (e2) {
-      console.warn('[Izanagi] Falha ao salvar sessão:', e2 && e2.message);
-    }
+    finalMapa = Object.fromEntries(
+      Object.entries(mapa).sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0)).slice(0, Math.max(10, Math.floor(MAX_PROCS_SESSAO / 2)))
+    );
+    await chrome.storage.session.set({ [SESSION_KEY]: finalMapa });
   }
   return finalMapa;
 }
@@ -498,7 +497,7 @@ function cruzarProcessos(atual, mapa) {
   return vinculos.slice(0, 8);
 }
 
-const HOSTS_BG_PERMITIDOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
+const HOSTS_BG_PERMITIDOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
 
 function urlPermitidaBg(rawUrl) {
   try {
@@ -513,10 +512,10 @@ function urlPermitidaBg(rawUrl) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.acao) return;
-  if (chrome.runtime && chrome.runtime.id && sender && sender.id && sender.id !== chrome.runtime.id) return;
+  if (!sender || !chrome.runtime || sender.id !== chrome.runtime.id) return;
 
   if (msg.acao === 'BG_FETCH' && msg.url) {
-    if (!sender || !sender.tab || !urlPermitidaBg(msg.url)) {
+    if (!sender.tab || !urlPermitidaBg(msg.url)) {
       sendResponse({ ok: false, status: 403, error: 'url nao permitida' });
       return;
     }
@@ -551,7 +550,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const mapaSalvo = await salvarSessao(mapa);
       const vinculos = cruzarProcessos(mesclado, mapaSalvo);
       sendResponse({ ok: true, vinculos, totalSessao: Object.keys(mapaSalvo).length });
-    }).catch(() => sendResponse({ ok: false }));
+    }).catch((e) => sendResponse({ ok: false, error: (e && e.message) || 'erro ao salvar sessao' }));
     return true;
   }
 
@@ -578,13 +577,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.acao === 'VINCULOS_LIMPAR') {
     sessaoQueue = sessaoQueue.then(async () => {
-      try { await chrome.storage.session.remove(SESSION_KEY); } catch (e) {}
+      await chrome.storage.session.remove(SESSION_KEY);
       sendResponse({ ok: true });
-    }).catch(() => sendResponse({ ok: false }));
+    }).catch((e) => sendResponse({ ok: false, error: (e && e.message) || 'erro ao limpar sessao' }));
     return true;
   }
 
   if (msg.acao === 'OCR_PROGRESS' && msg.tabId != null) {
+    const ocrBaseUrl = chrome.runtime.getURL('ocr/');
+    if (!sender.url || !sender.url.startsWith(ocrBaseUrl)) {
+      sendResponse({ ok: false });
+      return;
+    }
     try {
       chrome.tabs.sendMessage(msg.tabId, { acao: 'OCR_PROGRESS', reqId: msg.reqId, atual: msg.atual, total: msg.total, etapa: msg.etapa || '' }).catch(() => {});
     } catch (e) {}
@@ -594,7 +598,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.acao === 'OCR_CANCELAR' && msg.reqId) {
     ocrCancelados.add(msg.reqId);
-    setTimeout(() => ocrCancelados.delete(msg.reqId), 30000);
+    setTimeout(() => ocrCancelados.delete(msg.reqId), 300000);
     const ctrlAtivo = ocrFetchCtrls.get(msg.reqId);
     if (ctrlAtivo) { try { ctrlAtivo.abort(); } catch (e) {} }
     try {
@@ -605,15 +609,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.acao === 'OCR_IDLE_CLOSE') {
-    if (ocrJobsAtivos <= 0 && chrome.offscreen && typeof chrome.offscreen.closeDocument === 'function') {
-      chrome.offscreen.closeDocument().catch(() => {});
+    const ocrBaseUrl = chrome.runtime.getURL('ocr/');
+    if (sender.url && sender.url.startsWith(ocrBaseUrl) && ocrJobsAtivos <= 0 && !offscreenCriando && !offscreenFechando && chrome.offscreen && typeof chrome.offscreen.closeDocument === 'function') {
+      offscreenFechando = chrome.offscreen.closeDocument().catch(() => {}).finally(() => { offscreenFechando = null; });
     }
     sendResponse({ ok: true });
     return;
   }
 
   if (msg.acao === 'OCR_PDF' && (msg.b64 || msg.url)) {
-    if (!sender || !sender.tab) {
+    if (!sender.tab) {
       sendResponse({ ok: false, error: 'sem aba' });
       return;
     }
@@ -628,6 +633,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       try {
         if (ocrCancelados.has(reqId)) { sendResponse({ ok: false, cancelado: true }); return; }
         let b64 = msg.b64 || '';
+        if (b64 && b64.length * 0.75 > MAX_BYTES) {
+          sendResponse({ ok: false, status: 413, error: 'PDF excede o limite de 25MB' });
+          return;
+        }
         if (!b64) {
           avisarEtapa('Baixando PDF…');
           if (!urlPermitidaBg(msg.url)) {

@@ -1,4 +1,4 @@
-// Izanagi v4.4.3 — Midnight Channel (3 canais aleatórios no W-A-S-D: TV World RPG, Pesca em Samegawa e Corrida na Névoa)
+// Izanagi v4.7.1 — Midnight Channel (3 canais aleatórios no W-A-S-D: TV World RPG, Pesca em Samegawa e Corrida na Névoa)
 (function (root) {
   'use strict';
 
@@ -286,7 +286,7 @@
     const vitoriaInimigo = () => {
       meta.wins++;
       const e = st.enemy;
-      if (e && e.id) {
+      if (e && e.id && !e.boss) {
         const comp = getCompEntry(e.id);
         comp.wins = (comp.wins || 0) + 1;
         if (e.revealedWeak) comp.weak = true;
@@ -312,10 +312,10 @@
       render();
     };
 
-    const finalizarTurnoJogador = () => {
-      if (st.buffAtkTurnos > 0) st.buffAtkTurnos--;
-      if (st.buffAgiTurnos > 0) st.buffAgiTurnos--;
-      if (st.enemy && st.enemy.debuffDefTurnos > 0) st.enemy.debuffDefTurnos--;
+    const finalizarTurnoJogador = (pularTick) => {
+      if (pularTick !== 'atk' && st.buffAtkTurnos > 0) st.buffAtkTurnos--;
+      if (pularTick !== 'agi' && st.buffAgiTurnos > 0) st.buffAgiTurnos--;
+      if (pularTick !== 'def' && st.enemy && st.enemy.debuffDefTurnos > 0) st.enemy.debuffDefTurnos--;
       if (personaAtual().id === 'okami') st.sp = Math.min(st.maxSp, st.sp + 2);
       st.trocouPersonaTurno = false;
       turnoInimigo();
@@ -395,10 +395,10 @@
         addLog(`🛡️ ${p.nome} assumiu postura de defesa (+6 SP).`);
         st.oneMore = false; finalizarTurnoJogador(); return;
       }
-      if (skill.id === 'tarukaja') { st.buffAtkTurnos = 3; flashBanner('⬆️ ATK UP!'); addLog('⬆️ Tarukaja: ataque +35% por 3 turnos!'); st.oneMore = false; finalizarTurnoJogador(); return; }
-      if (skill.id === 'rakunda') { e.debuffDefTurnos = 3; flashBanner('⬇️ DEF DOWN!'); addLog(`⬇️ Rakunda: defesa de ${e.nome} reduzida (3 turnos)!`); st.oneMore = false; finalizarTurnoJogador(); return; }
+      if (skill.id === 'tarukaja') { st.buffAtkTurnos = 3; flashBanner('⬆️ ATK UP!'); addLog('⬆️ Tarukaja: ataque +35% por 3 turnos!'); st.oneMore = false; finalizarTurnoJogador('atk'); return; }
+      if (skill.id === 'rakunda') { e.debuffDefTurnos = 3; flashBanner('⬇️ DEF DOWN!'); addLog(`⬇️ Rakunda: defesa de ${e.nome} reduzida (3 turnos)!`); st.oneMore = false; finalizarTurnoJogador('def'); return; }
       if (skill.id === 'charge') { st.charged = true; flashBanner('🔥 CHARGE!'); addLog('🔥 Charge ativado: próximo ataque causará 2x de dano!'); st.oneMore = false; finalizarTurnoJogador(); return; }
-      if (skill.id === 'sukukaja') { st.buffAgiTurnos = 3; flashBanner('🌪️ AGI UP!'); addLog('🌪️ Sukukaja: esquiva e crítico aumentados (3 turnos)!'); st.oneMore = false; finalizarTurnoJogador(); return; }
+      if (skill.id === 'sukukaja') { st.buffAgiTurnos = 3; flashBanner('🌪️ AGI UP!'); addLog('🌪️ Sukukaja: esquiva e crítico aumentados (3 turnos)!'); st.oneMore = false; finalizarTurnoJogador('agi'); return; }
 
       if (e.golden && skill.elem !== 'almighty' && !e.down && Math.random() < 0.22) {
         st.charged = false; flashBanner('MISS!'); addLog(`💨 ${e.nome} desviou de ${skill.nome}!`);
@@ -483,7 +483,7 @@
 
     const renderCompendium = () => {
       const lista = INIMIGOS.concat([GOLDEN_HAND_DEF]);
-      const descobertos = lista.filter((it) => meta.compendium[it.id] && (meta.compendium[it.id].weak || meta.compendium[it.id].wins > 0)).length;
+      const descobertos = lista.filter((it) => meta.compendium[it.id] && (meta.compendium[it.id].weak || meta.compendium[it.id].resist || meta.compendium[it.id].wins > 0)).length;
       return el('div', { class: 'izanagi-game-comp' },
         el('div', { class: 'izanagi-banner-head', style: 'margin-bottom:4px' },
           el('strong', { style: 'color:#8FA9FF;font-size:11px' }, `📖 Compendium (${descobertos}/${lista.length})`),
@@ -510,7 +510,7 @@
       const p = personaAtual();
       const weakInfo = e && e.revealedWeak ? ELEM_ROTULO[e.weak] : null;
       const totalComp = INIMIGOS.length + 1;
-      const descComp = INIMIGOS.concat([GOLDEN_HAND_DEF]).filter((it) => meta.compendium[it.id] && (meta.compendium[it.id].weak || meta.compendium[it.id].wins > 0)).length;
+      const descComp = INIMIGOS.concat([GOLDEN_HAND_DEF]).filter((it) => meta.compendium[it.id] && (meta.compendium[it.id].weak || meta.compendium[it.id].resist || meta.compendium[it.id].wins > 0)).length;
 
       if (headerExtra) {
         headerExtra.textContent = '';
@@ -619,8 +619,10 @@
             if (Number.isFinite(d.bestFloor) && d.bestFloor >= 1) meta.bestFloor = d.bestFloor;
             if (Number.isFinite(d.wins) && d.wins >= 0) meta.wins = d.wins;
             if (d.compendium && typeof d.compendium === 'object') meta.compendium = d.compendium;
+            const eraInicio = st.floor === 1 && st.hp === st.maxHp && st.sp === st.maxSp;
             st.maxHp = calcMaxHp(meta.level); st.maxSp = calcMaxSp(meta.level);
-            st.hp = st.maxHp; st.sp = st.maxSp;
+            if (eraInicio) { st.hp = st.maxHp; st.sp = st.maxSp; }
+            else { st.hp = Math.min(st.hp, st.maxHp); st.sp = Math.min(st.sp, st.maxSp); }
             if (st.enemy && !st.enemy.boss && meta.compendium[st.enemy.id]) {
               st.enemy.revealedWeak = !!meta.compendium[st.enemy.id].weak;
               st.enemy.revealedResist = !!meta.compendium[st.enemy.id].resist;
@@ -665,7 +667,7 @@
     let lastTs = 0;
 
     // Nós dinâmicos para atualizar a 60fps sem recriar DOM
-    let elFishMark = null, elZone = null, elProgFill = null, elStatusTxt = null;
+    let elFishMark = null, elZone = null, elProgFill = null;
 
     const salvarFish = () => {
       try {
@@ -720,7 +722,7 @@
       }, delay);
     };
 
-    const iniciarPuxada = () => {
+    const iniciarPuxada = (porTeclado) => {
       pararLoop();
       st.fase = 'reeling';
       st.barPos = 45;
@@ -730,7 +732,7 @@
       st.fishTarget = 25 + Math.random() * 50;
       st.progresso = 28;
       st.tempoAlvo = 0;
-      st.segurando = true;
+      st.segurando = porTeclado === true;
       st.msg = `🎣 Segure [Espaço] ou o botão para manter a zona dourada em cima do peixe!`;
       render();
       lastTs = performance.now();
@@ -796,7 +798,7 @@
       if (!vivo || !stageEl.offsetParent || e.code !== 'Space' || e.repeat || ehEventoEmInput(e)) return;
       e.preventDefault();
       if (st.fase === 'idle' || st.fase === 'caught' || st.fase === 'lost') jogarIsca();
-      else if (st.fase === 'bite') iniciarPuxada();
+      else if (st.fase === 'bite') iniciarPuxada(true);
       else if (st.fase === 'reeling') st.segurando = true;
     };
     const onKeyUp = (e) => {
@@ -807,6 +809,12 @@
     const onVisChange = () => {
       if (document.hidden) {
         st.segurando = false;
+        if (st.fase === 'waiting' || st.fase === 'bite') {
+          pararLoop();
+          st.fase = 'idle';
+          st.msg = '🎣 Pesca pausada ao trocar de aba. Jogue a isca novamente!';
+          render();
+        }
       } else {
         lastTs = performance.now();
       }
@@ -855,7 +863,7 @@
           onpointerleave: () => { st.segurando = false; }
         }, '🎣 SEGURE PARA PUXAR (ou Espaço)');
       } else if (st.fase === 'bite') {
-        btnAcao = el('button', { class: 'izanagi-game-allout', onclick: iniciarPuxada }, '❗ FISGAR AGORA! (Espaço)');
+        btnAcao = el('button', { class: 'izanagi-game-allout', onclick: () => iniciarPuxada(false) }, '❗ FISGAR AGORA! (Espaço)');
       } else if (st.fase === 'waiting') {
         btnAcao = el('button', { class: 'izanagi-btn-sec', style: 'width:100%', disabled: true }, '🌊 Aguardando peixe morder…');
       } else {
@@ -871,8 +879,7 @@
           }, rec ? `${p.icone} ${rec}cm` : '❓');
         }));
 
-      elStatusTxt = el('div', { class: 'izanagi-game-log' }, st.msg);
-      stageEl.append(rio, btnAcao, colecao, elStatusTxt);
+      stageEl.append(rio, btnAcao, colecao, el('div', { class: 'izanagi-game-log' }, st.msg));
     };
 
     try {
@@ -925,11 +932,14 @@
       flashes: [],
       spawnTimer: 0.9,
       cartaTimer: 2.2,
-      tvOffset: 0
+      tvOffset: 0,
+      gameoverTs: 0
     };
 
-    const canvas = el('canvas', { class: 'izanagi-runner-canvas', width: String(W), height: String(H) });
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    const canvas = el('canvas', { class: 'izanagi-runner-canvas', width: String(Math.round(W * dpr)), height: String(Math.round(H * dpr)) });
     const ctx = canvas.getContext('2d');
+    if (ctx && dpr !== 1) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const bgGrad = ctx ? (() => {
       const g = ctx.createLinearGradient(0, 0, 0, H);
       g.addColorStop(0, '#0c0d14');
@@ -983,6 +993,7 @@
     };
 
     const pular = () => {
+      if (st.gameover && (performance.now() - st.gameoverTs) < 400) return;
       if (!st.rodando || st.gameover) { resetarCorrida(); return; }
       if (st.pulos < 2) {
         st.vy = st.pulos === 0 ? -395 : -345;
@@ -1131,22 +1142,26 @@
           if (o.x + o.w < -10) { st.obs.splice(i, 1); continue; }
           if (pBox.r > o.x + 2 && pBox.l < o.x + o.w - 2 && pBox.b > o.y - o.h + 2 && pBox.t < o.y - 2) {
             st.gameover = true;
+            st.gameoverTs = performance.now();
             st.rodando = false;
             const fin = Math.floor(st.score);
             if (fin > meta.best) { meta.best = fin; salvarRunner(); }
             atualizarHeader();
             if (elMsg) elMsg.textContent = `💥 Bateu em "${o.label}"! Score: ${fin} (Recorde: ${meta.best}).`;
+            break;
           }
         }
 
-        for (let i = st.cartas.length - 1; i >= 0; i--) {
-          const c = st.cartas[i];
-          c.x -= st.vel * dt;
-          if (c.x < -15) { st.cartas.splice(i, 1); continue; }
-          if (pBox.r > c.x - 8 && pBox.l < c.x + 8 && pBox.b > c.y - 10 && pBox.t < c.y + 10) {
-            st.score += 50;
-            st.flashes.push({ x: c.x, y: c.y - 10, txt: '+50 ★', cor: '#ffe600', vida: 0.7 });
-            st.cartas.splice(i, 1);
+        if (!st.gameover) {
+          for (let i = st.cartas.length - 1; i >= 0; i--) {
+            const c = st.cartas[i];
+            c.x -= st.vel * dt;
+            if (c.x < -15) { st.cartas.splice(i, 1); continue; }
+            if (pBox.r > c.x - 8 && pBox.l < c.x + 8 && pBox.b > c.y - 10 && pBox.t < c.y + 10) {
+              st.score += 50;
+              st.flashes.push({ x: c.x, y: c.y - 10, txt: '+50 ★', cor: '#ffe600', vida: 0.7 });
+              st.cartas.splice(i, 1);
+            }
           }
         }
 

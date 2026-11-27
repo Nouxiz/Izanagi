@@ -1,4 +1,4 @@
-// Izanagi v4.0.2 — content script (DOM, UI, rastreamento de cartas/anexos e orquestração com adapters.js).
+// Izanagi v4.7.1 — content script (DOM, UI, rastreamento de cartas/anexos e orquestração com adapters.js).
 (function () {
   'use strict';
   if (window.__izanagiContent) return;
@@ -11,8 +11,8 @@
 
   const TARGET_ORIGIN_LOCAL = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
   const EH_TRABALHISTA = /(?:^|\.)(?:trt\d{1,2}|tst)\.jus\.br$/i.test(location.hostname || '');
-  const HOSTS_ORIGEM_CONFIADOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com)$/i;
-  const HOSTS_DOWNLOAD_CONFIADOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
+  const HOSTS_ORIGEM_CONFIADOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com)$/i;
+  const HOSTS_DOWNLOAD_CONFIADOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
   function ehOriginConfiavel(origin) {
     if (!origin || origin === 'null') return false;
     if (origin === location.origin) return true;
@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.0.2'; } catch (e) { return '4.0.2'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.1'; } catch (e) { return '4.7.1'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -258,8 +258,13 @@
     const id = info.cdDoc || extrairCdDoc(info.url);
     const existente = obterMetaDoc(info.url, id) || { achados: new Set(), elLinks: new Set(), lido: false, escaneado: false };
     if (!existente.elLinks) existente.elLinks = new Set();
+    else if (existente.elLinks.size > 0) {
+      for (const elAnt of existente.elLinks) {
+        if (!elAnt || !elAnt.isConnected) existente.elLinks.delete(elAnt);
+      }
+    }
     if (!existente.achados) existente.achados = new Set();
-    if (info.elLink) existente.elLinks.add(info.elLink);
+    if (info.elLink && info.elLink.isConnected) existente.elLinks.add(info.elLink);
 
     const novoTemTexto = info.elLink && compactar(textoDe(info.elLink)).length > 1;
     const existTemTexto = existente.elLink && compactar(textoDe(existente.elLink)).length > 1;
@@ -277,11 +282,15 @@
 
     const tituloGenerico = !info.titulo || /^(?:Documento|Anexo PDF|Peça \/ Documento|Ato \/ Documento Aberto|Anexo do Processo|Anexo Jusbrasil)$/i.test(info.titulo);
     let tituloPreferido = existente.titulo || info.titulo || 'Documento';
-    if (info.tituloOficial && !tituloGenerico) {
+    let mudouMetaVisivel = false;
+    if (info.tituloOficial && !tituloGenerico && info.titulo !== existente.titulo) {
       tituloPreferido = info.titulo;
-    } else if (!existente.tituloOficial && !tituloGenerico) {
+      mudouMetaVisivel = true;
+    } else if (!existente.tituloOficial && !tituloGenerico && info.titulo !== existente.titulo) {
       tituloPreferido = info.titulo;
+      mudouMetaVisivel = true;
     }
+    if ((info.lido && !existente.lido) || (info.pdfUrl && !existente.pdfUrl)) mudouMetaVisivel = true;
 
     const infoLimpo = {};
     for (const [k, v] of Object.entries(info)) {
@@ -303,6 +312,7 @@
     }
     if (info.url) docMeta.set(info.url, merged);
     if (info.pdfUrl) docMeta.set(info.pdfUrl, merged);
+    if (mudouMetaVisivel) docMetaVer++;
     if (merged.lido || merged.escaneado) atualizarBadgeNaPagina(merged);
     return merged;
   }
@@ -326,14 +336,24 @@
   // Cola apenas UM selo "📄✓" por linha de movimentação (sempre ao lado do título em texto, e nunca duplicado no ícone ao lado)
   function atualizarBadgeNaPagina(d) {
     if (!d) return;
-    const candidatos = new Set(d.elLinks || []);
-    if (d.elLink) candidatos.add(d.elLink);
-    if (d.cdDoc) {
+    const candidatos = new Set();
+    if (d.elLinks) {
+      for (const el of d.elLinks) {
+        if (el && el.isConnected) candidatos.add(el);
+        else d.elLinks.delete(el);
+      }
+    }
+    if (d.elLink && d.elLink.isConnected) candidatos.add(d.elLink);
+    // Evita varrer o DOM inteiro com querySelectorAll em toda mutação quando já temos link conectado
+    if (d.cdDoc && candidatos.size === 0) {
       const cdEsc = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(String(d.cdDoc)) : String(d.cdDoc).replace(/["\\]/g, '');
       documentosAcessiveis().forEach((docItem) => {
         try {
           docItem.querySelectorAll(`a[href*="${cdEsc}"], a[onclick*="${cdEsc}"]`).forEach((el) => {
-            if (!ehNosso(el)) candidatos.add(el);
+            if (!ehNosso(el) && el.isConnected) {
+              candidatos.add(el);
+              if (d.elLinks) d.elLinks.add(el);
+            }
           });
         } catch (e) {}
       });
@@ -561,10 +581,34 @@
   }
 
 
+  function ehWrapperIframeTribunal() {
+    if (!EH_JANELA_TOPO || !document.body) return false;
+    if (P.acharProcesso(safeDecode(location.href))) return false;
+    try {
+      const iframes = document.querySelectorAll('iframe[src]');
+      for (const ifr of iframes) {
+        if (ehNosso(ifr)) continue;
+        const src = (ifr.getAttribute('src') || '').trim();
+        if (!src || /^(?:about:|javascript:|blob:|data:)/i.test(src)) continue;
+        const u = new URL(src, location.href);
+        if (u.origin === location.origin || !/\.jus\.br$/i.test(u.hostname)) continue;
+        if (/consulta-?processual|consultapublica|projudi|esaj|pje|eproc|seeu|cpopg|cposg|tucujuris|jurisconsult|processo/i.test(u.hostname + u.pathname)) {
+          return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function ehPaginaDeLista() {
+    // Portal wrapper (ex.: www.tjrs.jus.br/novo/busca/ envolvendo <iframe src="consulta.tjrs.jus.br/consulta-processual/">):
+    // nunca bloqueia ingestão vinda do iframe filho (o próprio varrer/processarNovos já ignora o DOM externo)
+    if (IS_TOP && ehWrapperIframeTribunal()) return false;
     const p = location.pathname || '';
+    const h = location.hash || '';
+    const s = location.search || '';
     // Telas explícitas de DETALHE do processo nunca são página de lista!
-    if (/DetalheProcessoConsultaPublica|detalheProcessoVisualizacao|listAutosDigitais|\/(?:cpopg|cposg)\/show\.do/i.test(p)) {
+    if (/DetalheProcessoConsultaPublica|detalheProcessoVisualizacao|listAutosDigitais|\/(?:cpopg5?|cposg5?)\/show\.do/i.test(p)) {
       return false;
     }
     // No TJMT (/consulta-retorno), após abrir o detalhe via API ProcessosJudiciais/{cnj20}/{id}, já estamos no processo!
@@ -584,21 +628,37 @@
     if (/projudi/i.test(location.hostname + p) && document.querySelector('input[type="submit"][value="Pesquisar"], input[type="button"][value="Pesquisar"]') && !document.getElementById('mov1Grau')) {
       return true;
     }
-    // Jusbrasil BGC / Processos: só é página de processo quando a URL aponta para /processo(s)/<id|CNJ> ou traz CNJ
+    // Jusbrasil BGC / Processos: exclui rotas de busca/listagem antes de checar /processos/<id>
     if (/\bjusbrasil(?:solucoes)?\.com\.br$/i.test(location.hostname)) {
-      const temProcUrl = /\/processos?\/[^/?#]+/i.test(p) || !!P.acharProcesso(safeDecode(location.href));
+      if (/\/(?:busca|pesquisa)(?:\/|$)|\/processos?\/(?:busca|pesquisa|nome|monitoramento|listas?)(?:\/|$)/i.test(p)) return true;
+      const temProcUrl = /\/processos?\/[^/?#]+/i.test(p) || !!P.acharProcesso(safeDecode(location.pathname));
       if (!temProcUrl) return true;
     }
-    // Juspro: páginas de pesquisa/listagem de múltiplos processos (sem CNJ ou rota de detalhe na URL)
+    // Juspro: páginas de pesquisa/listagem de múltiplos processos (exclui /processos/busca, /nome, etc.)
     if (/\bjuspro\./i.test(location.hostname)) {
-      const temProcUrl = /\/processos?\/[^/?#]+|\/detalhe|\/autos/i.test(p + (location.hash || '')) || !!P.acharProcesso(safeDecode(location.href));
+      if (/\/processos?\/(?:busca|pesquisa|nome|monitoramento)(?:\/|$)/i.test(p + h)) return true;
+      const temProcUrl = /\/processos?\/[^/?#]+|\/detalhe|\/autos/i.test(p + h) || !!P.acharProcesso(safeDecode(location.pathname + h));
       if (!temProcUrl) {
         const txtAmostra = (document.body && document.body.textContent || '').slice(0, 20000);
         const cnjs = new Set((txtAmostra.match(/\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/g) || []).filter((c) => P.validarCNJ(c)));
-        if (cnjs.size >= 2 || /\/(?:pesquisa|busca|consulta|dashboard|home|login)/i.test(p + (location.hash || '')) || p === '/' || p === '') {
+        if (cnjs.size >= 2 || /\/(?:pesquisa|busca|consulta|dashboard|home|login)/i.test(p + h) || p === '/' || p === '') {
           return true;
         }
       }
+    }
+    // Escavador: /busca?q=<CNJ> e /processos/busca são SEMPRE páginas de lista; só é processo em /processos/<id|CNJ>
+    if (/(?:^|\.)escavador\.com$/i.test(location.hostname)) {
+      if (/^\/(?:busca|pesquisa|nomes|envolvidos|monitoramentos)(?:\/|$)|\/processos\/(?:busca|pesquisa|nome)(?:\/|$)/i.test(p)) return true;
+      const temProcEsc = /\/processos\/[^/?#]+/i.test(p) || !!P.acharProcesso(safeDecode(p));
+      if (!temProcEsc) return true;
+    }
+    // Telas iniciais de busca em portais estaduais/federais/TSE/TRT
+    if (/\/juridico\/sf\/(?:index_(?:nome|numero|comp)|proc_resultado_nome)\.jsp$/i.test(p)
+      || (/(?:^|\.)tjrs\.jus\.br$/i.test(location.hostname) && /\/novo\/busca\/?$/i.test(p) && !ehWrapperIframeTribunal())
+      || (/^consultaunificadapje\.tse\.jus\.br$/i.test(location.hostname) && (!h || h === '#/' || /^#\/public\/inicial/i.test(h)))
+      || (/^balcaojus\.trf2\.jus\.br$/i.test(location.hostname) && (!h || h === '#/' || /^#\/consultar\/?$/i.test(h)))
+      || (/^pje\.trt\d{1,2}\.jus\.br$/i.test(location.hostname) && /^\/consultaprocessual\/?$/i.test(p) && !P.acharProcesso(safeDecode(location.href)))) {
+      return true;
     }
     return false;
   }
@@ -721,6 +781,7 @@
       dItem.__izanagiTjrjAtoAtual = null;
       dItem.__izanagiTjpaLendoPdfs = false;
       dItem.__izanagiTjpaDocAtual = null;
+      dItem.__izanagiPjePaginando = false;
       dItem.__izanagiPjeLendoDocs = false;
       dItem.__izanagiPjeDocAtual = null;
       dItem.__izanagiProjudiLendo = false;
@@ -829,15 +890,18 @@
     processoUrl = '';
     processoIdParam = '';
     sigVinc = sigOcr = sigRepo = sigEsc = '';
+    if (typeof fontesExpandidas !== 'undefined') fontesExpandidas.clear();
+    if (typeof olhosAbertos !== 'undefined') olhosAbertos.clear();
     buscaId++;
     if (ui.btnParar) ui.btnParar.hidden = true;
     if (ui.painel) ui.painel.classList.remove('busy');
     if (ui.results) ui.results.textContent = '';
     if (ui.resultsBox) ui.resultsBox.hidden = true;
+    if (typeof setStatus === 'function') setStatus('Status: pronto.');
   }
 
   const URL_NAO_PDF = /carregarMovimentacoesAjax\.do|ajaxUtils\.do|carregarApensos|carregarPartes|\/(?:show|open|busca|consulta|lista|index)\.do(?:$|[?#])|\/listView\.seam(?:$|[?#])/i;
-  const URL_INTERNA_NAO_ABRIVEL = /acessar_documento_implementacao|\/pastadigital\/getPDF\.do|\/api\/|\/rest\/|graphql|apollo-batch|hellsgate\.|consulta-processual-unificada-prd\.tjpa\.jus\.br\/|\/binario(?:\/|\?|$)/i;
+  const URL_INTERNA_NAO_ABRIVEL = /acessar_documento_implementacao|\/pastadigital\/get(?:PDF|RTF)\.do|\/api\/|\/rest\/|graphql|apollo-batch|hellsgate\.|consulta-processual-unificada-prd\.tjpa\.jus\.br\/|\/binario(?:\/|\?|$)/i;
 
   function obterUrlAberturaDoc(d, f) {
     const cand = [];
@@ -1059,10 +1123,12 @@
   function chaveRotaSpa(u) {
     try {
       const x = new URL(u, location.href);
-      // Agrupa sub-abas do mesmo processo (/processos/<id>/documentos vs /processos/<id>/movimentacoes) e ignora ?query/#hash
-      const mProc = /^((?:\/[^/?#]+)?\/processos?\/[^/?#]+(?:\/[a-z]{2}\/[^/?#]+)?)/i.exec(x.pathname);
+      // Agrupa sub-abas do mesmo processo (/org/.../processos/<id>/documentos vs /movimentacoes)
+      const mProc = /^((?:\/[^/?#]+){0,3}\/processos?\/[^/?#]+(?:\/[a-z]{2}\/[^/?#]+)?)/i.exec(x.pathname);
       if (mProc) return x.origin + mProc[1].replace(/\/(?:documentos|movimentacoes|anexos|partes|detalhes|resumo)$/i, '').toLowerCase();
-      return x.origin + x.pathname.toLowerCase();
+      // Inclui hash route normalizado para SPAs baseadas em hash (TSE, TRF2, TJPA, TJRJ)
+      const hashRota = x.hash && /^#\//.test(x.hash) ? x.hash.split('?')[0].toLowerCase() : '';
+      return x.origin + x.pathname.toLowerCase() + hashRota;
     } catch (e) { return ''; }
   }
   ultimaRotaSpa = chaveRotaSpa(location.href);
@@ -1117,13 +1183,14 @@
     }
     if (p && p !== processoUrl) {
       const trocouProc = !!((processoUrl && processoUrl !== p) || (processo && processo !== p));
+      const veioDeLista = !processoUrl && !processo && mudouUrl;
       if (trocouProc) {
         tituloAntesReset = document.title || '';
         resetar();
       }
       processoUrl = p;
       processo = p;
-      if (trocouProc) agendarVarrerSpa(350);
+      if (trocouProc || veioDeLista) agendarVarrerSpa(350);
       agendarUI();
       return;
     }
@@ -1379,8 +1446,8 @@
           } else if (SKIP_DEST.has(word)) {
             skip = true;
           } else if (!skip) {
-            if (word === 'par' || word === 'line') out.push('\n');
-            else if (word === 'tab') out.push(' ');
+            if (word === 'par' || word === 'line' || word === 'row') out.push('\n');
+            else if (word === 'tab' || word === 'cell') out.push(' ');
             else if (word === 'emdash') out.push('—');
             else if (word === 'endash') out.push('–');
             else if (word === 'lquote') out.push('‘');
@@ -1687,34 +1754,60 @@
     return bytes.buffer;
   }
 
-  async function baixarViaBackground(url, omitCreds) {
+  async function baixarViaBackground(url, omitCreds, diagErro) {
+    if (sessaoAbort.signal.aborted) return null;
+    const sig = sessaoAbort.signal;
+    let timer = null;
+    let onAbort = null;
     try {
-      const r = await chrome.runtime.sendMessage({ acao: 'BG_FETCH', url, credentials: omitCreds ? 'omit' : 'include' });
+      const r = await Promise.race([
+        chrome.runtime.sendMessage({ acao: 'BG_FETCH', url, credentials: omitCreds ? 'omit' : 'include' }),
+        new Promise((resolve) => {
+          onAbort = () => resolve(null);
+          sig.addEventListener('abort', onAbort, { once: true });
+          timer = setTimeout(() => resolve(null), 32000);
+        })
+      ]);
+      if (sig.aborted) return null;
       if (r && r.ok && r.b64) {
         return { buf: b64ParaArrayBuffer(r.b64), ct: r.ct || '', url: r.url || url, redirected: !!r.redirected };
+      }
+      if (diagErro && r) {
+        diagErro.status = r.status || 0;
+        diagErro.motivo = r.status === 413 ? '>25MB' : (r.status ? `HTTP ${r.status}` : (r.error || 'bg_fetch'));
+      } else if (diagErro && !diagErro.motivo) {
+        diagErro.motivo = 'timeout/bg';
       }
       if (r && r.status === 413 && stats.urlsFalhas && stats.urlsFalhas.length < 10) {
         stats.urlsFalhas.push(`[>25MB] ${redigir(url)}`);
       }
-    } catch (e) {}
+    } catch (e) {
+      if (diagErro && !diagErro.motivo) diagErro.motivo = 'bg_erro';
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (onAbort) try { sig.removeEventListener('abort', onAbort); } catch (e) {}
+    }
     return null;
   }
 
   const ESTATICO = /\.(?:css|js|gif|png|jpe?g|svg|ico|woff2?|ttf|map)(?:[?#]|$)|\/webjars\/|\/imagens?(?:\/|$)|\/WebHelp|processando\.html|\/static\/pages\/|snowpiercer\.html/i;
-  const IGNORAR_URL_INSTITUCIONAL = /\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|resolucao|rescnj|cnj_?65|manual|tutorial|cartilha|regimento|termo_uso|politica_privacidade|ajuda|webhelp|wikipje|wp-content\/uploads|servicosonline|safesign|certisign|java\.com|acbr\.org|pjeoffice|shodo|assinador|guiadeinstalacao/i;
+  const IGNORAR_URL_INSTITUCIONAL = /\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|resolucao|rescnj|cnj_?65|manual|tutorial|cartilha|regimento|termo_uso|politica_privacidade|ajuda|webhelp|wikipje|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|servicosonline|safesign|certisign|java\.com|acbr\.org|pjeoffice|shodo|assinador|guiadeinstalacao/i;
 
-  async function baixar(url) {
+  async function baixar(url, diagErro) {
     if (sessaoAbort.signal.aborted) return null;
-    if (!ehUrlPermitidaRede(url) || IGNORAR_URL_INSTITUCIONAL.test(url)) return null;
+    if (!ehUrlPermitidaRede(url) || IGNORAR_URL_INSTITUCIONAL.test(url)) {
+      if (diagErro) diagErro.motivo = 'bloqueada';
+      return null;
+    }
     const ehAssinadaExterna = /^https?:\/\/(?:storage\.googleapis\.com|[^/]*s3[^/]*\.amazonaws\.com)/i.test(url)
       || /[?&](?:X-Goog-Signature|X-Amz-Signature)=/i.test(url);
     const ehHttpEmHttps = location.protocol === 'https:' && /^http:\/\//i.test(url);
     // Nunca chama window.fetch('http://...') dentro de uma página https:// (evita erro de Mixed Content no console do Chrome)
     if (ehHttpEmHttps) {
-      return await baixarViaBackground(url, ehAssinadaExterna);
+      return await baixarViaBackground(url, ehAssinadaExterna, diagErro);
     }
     if (ehAssinadaExterna) {
-      const bg = await baixarViaBackground(url, true);
+      const bg = await baixarViaBackground(url, true, diagErro);
       if (bg) return bg;
     }
     const ctrl = new AbortController();
@@ -1723,14 +1816,44 @@
     const t = setTimeout(() => ctrl.abort(), 30000);
     try {
       const resp = await fetch(url, { credentials: ehAssinadaExterna ? 'omit' : 'include', signal: ctrl.signal });
-      if (!resp.ok) return null;
-      if (Number(resp.headers.get('content-length') || 0) > MAX_BYTES) return null;
+      if (!resp.ok) {
+        if (diagErro) {
+          diagErro.status = resp.status;
+          diagErro.motivo = `HTTP ${resp.status}`;
+          diagErro.ct = resp.headers.get('content-type') || '';
+          if (resp.redirected && resp.url) diagErro.redirecionado = resp.url;
+          if (diagErro.lerCorpoErro) {
+            try {
+              const rawErr = (await resp.text()).slice(0, 4096);
+              const limpoErr = rawErr
+                .replace(/<(?:script|style|noscript)[\s\S]*?<\/(?:script|style|noscript)>/gi, ' ')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '***.***.***-**')
+                .replace(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g, '**.***.***/****-**')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 140);
+              if (limpoErr) diagErro.trecho = limpoErr;
+            } catch (eTxt) {}
+          }
+        }
+        return null;
+      }
+      if (Number(resp.headers.get('content-length') || 0) > MAX_BYTES) {
+        if (diagErro) diagErro.motivo = '>25MB';
+        return null;
+      }
       const buf = await resp.arrayBuffer();
-      if (buf.byteLength > MAX_BYTES) return null;
+      if (buf.byteLength > MAX_BYTES) {
+        if (diagErro) diagErro.motivo = '>25MB';
+        return null;
+      }
       return { buf, ct: resp.headers.get('content-type') || '', url: resp.url || url, redirected: !!resp.redirected };
     } catch (e) {
-      if (sessaoAbort.signal.aborted || ehAssinadaExterna) return null;
-      return await baixarViaBackground(url, false);
+      if (sessaoAbort.signal.aborted) return null;
+      if (diagErro && !diagErro.motivo) diagErro.motivo = (e && e.name === 'AbortError') ? 'timeout' : 'network';
+      if (ehAssinadaExterna) return null;
+      return await baixarViaBackground(url, false, diagErro);
     } finally {
       clearTimeout(t);
       sessaoAbort.signal.removeEventListener('abort', onSessAbort);
@@ -1754,7 +1877,7 @@
     try {
       const x = new URL(u, location.href);
       const ps = [];
-      x.searchParams.forEach((v, k) => ps.push(k + '=' + (/^(cdDocumento|idDocumento|acao)$/i.test(k) ? v : '…')));
+      x.searchParams.forEach((v, k) => ps.push(k + '=' + (/^(cdDocumento|idDocumento|acao|cdFormatoDoc|sigiloExterno|documentoTornadoSemEfeito|flProtocolado|tpOrigem|flOrigem|origemDocumento)$/i.test(k) ? v : '…')));
       return x.origin + x.pathname + (ps.length ? '?' + ps.join('&') : '');
     } catch (e) { return String(u).replace(/([?&][^=&]+)=[^&]*/g, '$1=…'); }
   }
@@ -1762,9 +1885,23 @@
   const SELETOR_ANINHADO = 'iframe[src], frame[src], embed[src], object[data], a[href*=".pdf"], a[href*="getRTF.do"], a[href*="obterDocumento"], a[href*="obterArquivo"], a[href*="visualizarDocumento"], a[href*="exibirDocumento"], a[href*="documentoSemLogin"]';
 
   async function carregar(url, prof, metaPai, sid) {
-    const r = await limitar(() => baixar(url));
+    const errDl = {};
+    let r = await limitar(() => baixar(url, errDl));
     if (sid !== sessaoId) return null;
-    if (!r) { stats.falhas = (stats.falhas || 0) + 1; if (stats.urlsFalhas && stats.urlsFalhas.length < 10) stats.urlsFalhas.push(redigir(url)); return null; }
+    // Fallback e-SAJ Pasta Digital: se getPDF.do falhar (ex.: HTTP 500 ao converter RTF/DOC antigo de 2009-2012), tenta getRTF.do com os mesmos parâmetros
+    if (!r && /\/pastadigital\/getPDF\.do\?/i.test(url)) {
+      const urlRtf = url.replace(/\/pastadigital\/getPDF\.do\?/i, '/pastadigital/getRTF.do?');
+      const rRtf = await limitar(() => baixar(urlRtf));
+      if (sid !== sessaoId) return null;
+      if (rRtf && (ehRTF(rRtf.buf) || ehPDF(rRtf.buf))) r = rRtf;
+    }
+    if (!r) {
+      stats.falhas = (stats.falhas || 0) + 1;
+      if (stats.urlsFalhas && stats.urlsFalhas.length < 10) {
+        stats.urlsFalhas.push((errDl.motivo ? `[${errDl.motivo}] ` : '') + redigir(url));
+      }
+      return null;
+    }
     const d = obterMetaDoc(url, metaPai && metaPai.cdDoc) || metaPai || { url, cdDoc: extrairCdDoc(url) };
     if (ehPDF(r.buf)) {
       d.pdfUrl = r.url || url;
@@ -1819,7 +1956,11 @@
     descobrirDestinos(doc, html).forEach((u) => aninhados.add(u));
 
     const texto = htmlParaTexto(doc);
-    const ignorarHtml = !!(resAdapter && resAdapter.ignorarTextoHtml);
+    const ehFallbackRtfGetPdf = /\/pastadigital\/getPDF\.do\?/i.test(url);
+    if (ehFallbackRtfGetPdf && !Array.from(aninhados).some((u) => /getRTF\.do/i.test(u))) {
+      aninhados.add(url.replace(/\/pastadigital\/getPDF\.do\?/i, '/pastadigital/getRTF.do?'));
+    }
+    const ignorarHtml = !!(resAdapter && resAdapter.ignorarTextoHtml) || ehFallbackRtfGetPdf;
     // Se não há sub-links de PDF (ex.: certidão/despacho em HTML puro no PJe ou eproc), classifica como 'anexo' para marcar '📄✓ PDF/Doc lido'!
     if (!ignorarHtml) {
       // No TJRJ/PJe, muitas certidões e decisões são páginas HTML puras (ou HTML com sub-frame).
@@ -1895,10 +2036,16 @@
           if (sid !== sessaoId || cacheKey.startsWith('doc:cloud_')) cache.delete(cacheKey);
           return '';
         }
-        if (typeof res === 'string' && res.length > 0 && sid === sessaoId) {
+        if (prof === 0 && typeof res === 'string' && res.length > 0 && sid === sessaoId) {
           cacheChars += res.length;
+          // Evicta as entradas mais antigas quando o teto de RAM for atingido, mantendo novos anexos pesquisáveis
           if (cacheChars > CACHE_TEXTO_MAX_CHARS) {
-            cache.set(cacheKey, Promise.resolve(''));
+            for (const kAnt of cache.keys()) {
+              if (kAnt === cacheKey) continue;
+              cache.set(kAnt, Promise.resolve(''));
+              cacheChars = Math.max(0, cacheChars - 50000);
+              if (cacheChars <= CACHE_TEXTO_MAX_CHARS * 0.8) break;
+            }
           }
         }
         return res;
@@ -1926,6 +2073,26 @@
     return A.extrairLinkUniversal(el, adapterAtivo, location, ehSensivel, registrarMetaDoc);
   }
 
+  function textoMovSeguro(el) {
+    if (!el) return '';
+    const partes = [];
+    const andar = (n) => {
+      if (!n) return;
+      if (n.nodeType === 3) {
+        const s = (n.nodeValue || '').trim();
+        if (s) partes.push(s);
+        return;
+      }
+      if (n.nodeType === 1) {
+        const tag = n.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG' || tag === 'NOSCRIPT' || (n.classList && n.classList.contains('izanagi-doc-tag'))) return;
+        for (const f of n.childNodes) andar(f);
+      }
+    };
+    andar(el);
+    return partes.join(' ');
+  }
+
   function coletarMovimentacoes() {
     if (!adapterAtivo || adapterAtivo.id === 'generico') adapterAtivo = A.detectarAdapter(location, document);
     const docs = documentosAcessiveis();
@@ -1935,14 +2102,14 @@
     const vistos = new Map();
 
     const registrarMovItem = (el, txtBruto, dataHint) => {
-      if (vistos.size >= 10000 || (el && ehNosso(el))) return;
+      if (vistos.size >= 10000 || (el && ehNosso(el))) return false;
       const txt = compactar(txtBruto).slice(0, 4000);
-      if (txt.length <= 8) return;
+      if (txt.length <= 8) return false;
+      const jaTem = vistos.get(txt);
+      if (jaTem && jaTem.element && jaTem.element.isConnected) return false;
       const todosLinks = el ? Array.from(el.querySelectorAll(selLink)) : [];
       const elLink = todosLinks.find((a) => compactar(a.textContent || '').length > 1) || todosLinks[0] || null;
       const link = elLink ? extrairLink(elLink) : null;
-      const jaTem = vistos.get(txt);
-      if (jaTem && jaTem.element && jaTem.element.offsetParent !== null) return;
       const mData = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(txt);
       const dtUso = (mData && mData[1]) || dataHint || '';
       const rotuloMov = link && link.meta && link.meta.titulo
@@ -1962,16 +2129,17 @@
         movsEntregues.add(chaveMov);
         entregar(txt, 'mov', { rotulo: rotuloMov, url: link && link.url, cdDoc: itemMov.cdDoc, elLinha: el || null });
       }
+      return !!dtUso;
     };
 
     docs.forEach((docItem) => {
-      const antesDoc = vistos.size;
+      let movsComDataDoc = 0;
       docItem.querySelectorAll(selMov).forEach((el) => {
         if (vistos.size >= 10000 || ehNosso(el)) return;
-        registrarMovItem(el, el.textContent || '');
+        if (registrarMovItem(el, textoMovSeguro(el))) movsComDataDoc++;
       });
-      // Fallback DOM semântico para timelines agrupadas por data (ex.: Jusbrasil BGC)
-      if (vistos.size === antesDoc && adapterAtivo && typeof adapterAtivo.coletarMovsDom === 'function') {
+      // Fallback DOM semântico para timelines agrupadas por data (ex.: Jusbrasil BGC) quando seletores genéricos acham < 2 itens datados
+      if (movsComDataDoc < 2 && adapterAtivo && typeof adapterAtivo.coletarMovsDom === 'function') {
         try {
           const extras = adapterAtivo.coletarMovsDom(docItem) || [];
           for (const it of extras) {
@@ -2007,10 +2175,13 @@
     const selAnexos = A.obterSeletorAnexos(adapterAtivo);
     const mapa = new Map();
 
+    const SELETOR_CHROME_SITE = 'header, nav, footer, aside, [role="banner"], [role="navigation"], [role="contentinfo"], .navbar, .nav-menu, .mega-menu, .menu-principal, .rodape, #header, #footer, #nav, #menu, .breadcrumb';
+
     documentosAcessiveis().forEach((docItem) => {
       const locItem = (docItem.defaultView && docItem.defaultView.location) || location;
       docItem.querySelectorAll(selAnexos).forEach((el) => {
         if (ehNosso(el)) return;
+        if (el.closest && el.closest(SELETOR_CHROME_SITE)) return;
         const l = A.extrairLinkUniversal(el, adapterAtivo, locItem, ehSensivel, registrarMetaDoc);
         if (!l) return;
         if (mapa.has(l.url)) {
@@ -2053,8 +2224,9 @@
         if (!u || /^(about:|javascript:|blob:|data:)/i.test(u) || ESTATICO.test(u) || IGNORAR_URL_INSTITUCIONAL.test(u)) return;
         try {
           const absObj = new URL(u, locItem.href);
-          // Ignora iframes raiz de portais SPA (ex.: consulta-processual-unificada-prd.tjpa.jus.br/#/consulta) que já têm content script próprio injetado
+          // Ignora iframes raiz ou apps SPA cross-origin de tribunais (ex.: consulta.tjrs.jus.br/consulta-processual/, TJPA) que já têm content script próprio injetado
           if ((absObj.pathname === '/' || absObj.pathname === '') && !absObj.search) return;
+          if (absObj.origin !== locItem.origin && /\.jus\.br$/i.test(absObj.hostname) && /consulta-?processual|consultapublica|projudi|esaj|pje|eproc|seeu/i.test(absObj.hostname + absObj.pathname)) return;
           const abs = absObj.href;
           if (!ehUrlPermitidaRede(abs) || IGNORAR_URL_INSTITUCIONAL.test(abs)) return;
           if (abs !== locItem.href && !mapa.has(abs)) mapa.set(abs, { url: abs, sensivel: ehSensivel(abs), meta: null });
@@ -2167,6 +2339,16 @@
       });
     }
     adapterAtivo = A.detectarAdapter(location, document);
+    if (IS_TOP && ehWrapperIframeTribunal()) {
+      // Página wrapper de portal (ex.: www.tjrs.jus.br/novo/busca/ envolvendo iframe consulta.tjrs.jus.br):
+      // não raspa o menu/cabeçalho WordPress externo; delega a varredura ao iframe real da consulta
+      if (forcar) repassarAosFrames('RESCAN');
+      if (!processo && !stats.movs && !stats.pdfs) {
+        setStatus('Portal com consulta em iframe — abra um processo para extrair confirmações.');
+      }
+      agendarUI();
+      return;
+    }
     if (IS_TOP && ehPaginaDeLista() && !forcar && !forcarLeituraLista) {
       setStatus('Página de busca/lista — abra um processo para extrair confirmações.');
       agendarUI();
@@ -2207,37 +2389,37 @@
   function repassarAosFrames(tipo, extra) {
     const payload = Object.assign({ __izanagi: true, tipo }, extra || {});
     const enviados = new Set();
-    try {
-      document.querySelectorAll('iframe, frame').forEach((elF) => {
-        const w = elF.contentWindow;
-        if (!w || w === window || enviados.has(w)) return;
-        const src = (elF.getAttribute('src') || '').trim();
-        let alvoOrig = null;
-        if (!src || /^(?:about:blank|javascript:)/i.test(src)) {
+    const ehControleSeguro = tipo === 'RESCAN' || tipo === 'PARAR' || tipo === 'RESET';
+    const enviarParaJanela = (w, srcAttr) => {
+      if (!w || w === window || enviados.has(w)) return;
+      let alvoOrig = null;
+      try {
+        const liveOrig = w.location && w.location.origin;
+        if (liveOrig && liveOrig !== 'null' && ehOriginConfiavel(liveOrig)) alvoOrig = liveOrig;
+      } catch (e) {}
+      if (!alvoOrig && srcAttr) {
+        if (/^(?:about:blank|javascript:)/i.test(srcAttr)) {
           alvoOrig = TARGET_ORIGIN_LOCAL;
         } else {
           try {
-            const u = new URL(src, location.href);
+            const u = new URL(srcAttr, location.href);
             if (ehOriginConfiavel(u.origin)) alvoOrig = u.origin;
           } catch (e) {}
         }
-        if (alvoOrig) {
-          enviados.add(w);
-          try { w.postMessage(payload, alvoOrig); } catch (e) {}
-        }
+      }
+      if (!alvoOrig && ehControleSeguro) alvoOrig = '*';
+      if (alvoOrig) {
+        enviados.add(w);
+        try { w.postMessage(payload, alvoOrig); } catch (e) {}
+      }
+    };
+    try {
+      document.querySelectorAll('iframe, frame').forEach((elF) => {
+        enviarParaJanela(elF.contentWindow, (elF.getAttribute('src') || '').trim());
       });
     } catch (e) {}
-    // Fallback para frames same-origin de <frameset> sem src explícito ou criados dinamicamente
     for (let i = 0; i < window.frames.length; i++) {
-      const w = window.frames[i];
-      if (!w || w === window || enviados.has(w)) continue;
-      try {
-        const orig = w.location && w.location.origin;
-        if (orig && orig !== 'null' && ehOriginConfiavel(orig)) {
-          enviados.add(w);
-          w.postMessage(payload, orig);
-        }
-      } catch (e) {}
+      enviarParaJanela(window.frames[i], '');
     }
   }
 
@@ -2345,7 +2527,7 @@
           const uPop = new URL(d.url, location.href);
           uOk = (uPop.protocol === 'https:' || uPop.protocol === 'http:') && (
             uPop.origin === location.origin ||
-            /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i.test(uPop.hostname)
+            /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i.test(uPop.hostname)
           );
         } catch (e) {}
         if (!uOk) return;
@@ -2362,11 +2544,12 @@
         return;
       }
       if (d.tipo === 'NET' && ev.source === window) {
-        // Descarta respostas de rede iniciadas em OUTRA rota SPA (evita contaminação entre processos no Jusbrasil/Juspro!)
+        // Descarta respostas de rede iniciadas em OUTRA rota SPA (mas aceita troca de sub-aba do mesmo processo!)
         if (d.reqHref) {
           try {
-            const pReq = new URL(d.reqHref).pathname;
-            if (pReq && pReq !== location.pathname) return;
+            const rReq = chaveRotaSpa(d.reqHref);
+            const rAtual = chaveRotaSpa(location.href);
+            if (rReq && rAtual && rReq !== rAtual) return;
           } catch (e) {}
         }
         if (/\/v\d+\/util\/(?:gera_captcha|site_infos)|gera_captcha|\/recaptcha\//i.test(d.url || '')) return;
@@ -2591,6 +2774,8 @@
             } catch (e) {}
           }
         } else if (/html/i.test(d.ct || '') || (/ajaxUtils\.do/i.test(d.url || '') && /<a\b/i.test(d.texto || ''))) {
+          // Ignora HTML do shell/visualizador da Pasta Digital e-SAJ (evita poluir textosLidos/Velvet com "Capa / Tela: 2152 chars" ao clicar em movimentações)
+          if (/\/pastadigital\/(?:abrirDocumentoEdt|abrirPastaDigital)\.do|\/abrirDocumentoVinculadoMovimentacao\.do/i.test(d.url || '')) return;
           const docNet = new DOMParser().parseFromString(d.texto, 'text/html');
           if (/ajaxUtils\.do/i.test(d.url || '') && opts.autoAnexos) {
             const movCtx = document.__izanagiProjudiMovAtual || null;
@@ -2643,8 +2828,8 @@
         }
       } else if (d.tipo === 'TEXTO' && IS_TOP && filhoDoTop(ev.source) && ehOriginConfiavel(ev.origin)) {
         const txtFilho = String(d.texto || '');
-        // Em portais com iframe (ex.: TJSE), a URL do topo não muda quando o usuário abre outro processo dentro do iframe
-        if (d.origem === 'tela' && !P.acharProcesso(safeDecode(location.href))) {
+        // Em portais com iframe (ex.: TJSE, TJRS), a URL do topo não muda quando o usuário abre outro processo dentro do iframe
+        if ((d.origem === 'tela' || d.origem === 'net') && !P.acharProcesso(safeDecode(location.href))) {
           const cnjFilho = P.acharProcesso(txtFilho.slice(0, 15000));
           if (cnjFilho && processo && cnjFilho !== processo) {
             resetar();
@@ -2711,7 +2896,7 @@
 
   function processarNovos() {
     obsTimer = null;
-    if (IS_TOP && ehPaginaDeLista()) { novosNos.clear(); return; }
+    if (IS_TOP && (ehPaginaDeLista() || ehWrapperIframeTribunal())) { novosNos.clear(); return; }
     // Enquanto a paginação automática do TJSP está clicando em "Mais", aguarda o lote final para não travar o DOM
     if (document.__izanagiPaginando || document.__izanagiOcupado) {
       obsTimer = setTimeout(processarNovos, 200);
@@ -2730,20 +2915,53 @@
   }
 
   // ---------------------------------------------------------------- busca
+  function regexToleranteAcento(alvoNorm) {
+    const mapa = { a: '[aáàâãä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôõö]', u: '[uúùûü]', c: '[cç]', n: '[nñ]' };
+    return String(alvoNorm || '').split('').map((ch) => {
+      if (/\s/.test(ch)) return '\\s+';
+      if (mapa[ch]) return mapa[ch];
+      return ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }).join('');
+  }
+
   function extrairTrechoBusca(fonte, alvoNorm, termoLen, raio, normPre) {
     raio = raio || 70;
     const raw = String(fonte || '');
     const norm = typeof normPre === 'string' ? normPre : P.normalizar(raw);
     const pos = norm.indexOf(alvoNorm);
     if (pos < 0) return '';
-    // Mapeia o índice normalizado de volta para o texto original (preservando acentos e quebras)
-    const esc = alvoNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-    let idxReal = pos;
+    // Mapeia o índice normalizado de volta para o texto original preservando acentos e quebras
+    let idxReal = -1;
     try {
-      const m = new RegExp(esc, 'i').exec(raw);
+      const m = new RegExp(regexToleranteAcento(alvoNorm), 'i').exec(raw);
       if (m) idxReal = m.index;
     } catch (e) {}
+    if (idxReal < 0) {
+      const ratio = norm.length > 0 ? (pos / norm.length) : 0;
+      idxReal = Math.floor(ratio * raw.length);
+    }
     return compactar(raw.slice(Math.max(0, idxReal - raio), idxReal + termoLen + raio + 40));
+  }
+
+  function destacarTermoNodes(texto, alvoNorm) {
+    const s = String(texto || '');
+    if (!alvoNorm || alvoNorm.length < 2) return [s];
+    try {
+      const re = new RegExp(regexToleranteAcento(alvoNorm), 'gi');
+      const out = [];
+      let ult = 0, m, hits = 0;
+      while ((m = re.exec(s)) && hits < 12) {
+        if (m[0].length === 0) { re.lastIndex++; continue; }
+        if (m.index > ult) out.push(s.slice(ult, m.index));
+        out.push(h('mark', { class: 'izanagi-mark' }, m[0]));
+        ult = m.index + m[0].length;
+        hits++;
+      }
+      if (ult < s.length) out.push(s.slice(ult));
+      return out.length ? out : [s];
+    } catch (e) {
+      return [s];
+    }
   }
 
   async function buscar(termo) {
@@ -2804,10 +3022,10 @@
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px' },
           h('span', { class: 'izanagi-badge ' + (noPdf ? 'badge-cpf' : 'badge-mae') }, noPdf ? '📄 MATCH NA CARTA/PDF' : '📌 MATCH NA MOVIMENTAÇÃO'),
           h('span', { class: 'jr-muted', style: 'font-weight:600;color:var(--accent-gold)' }, nomeCarta)),
-        h('div', { style: 'margin:4px 0' }, '…' + trecho + '…'),
+        h('div', { style: 'margin:4px 0' }, '…', ...destacarTermoNodes(trecho, alvo), '…'),
         trechoLongo.length > trecho.length + 25 ? h('details', { class: 'izanagi-esc-det', onclick: (e) => e.stopPropagation() },
           h('summary', null, 'Ver contexto ampliado'),
-          h('div', { style: 'margin-top:4px;line-height:1.4;color:#e2e8f0' }, '…' + trechoLongo + '…')) : null,
+          h('div', { style: 'margin-top:4px;line-height:1.4;color:#e2e8f0' }, '…', ...destacarTermoNodes(trechoLongo, alvo), '…')) : null,
         h('div', { style: 'display:flex;gap:8px;margin-top:4px' },
           h('a', {
             href: '#',
@@ -2846,19 +3064,19 @@
       const pdfMemSafe = (!dMem || dMem.lido) ? obterUrlAberturaDoc(dMem, docLido) : null;
       const cardMem = h('div', {
         class: 'jr-card',
-        onclick: () => irParaCarta({ url: docLido.url, pdfUrl: docLido.pdfUrl, cdDoc: docLido.cdDoc, rotulo: docLido.rotulo, elLinha: docLido.elLinha })
+        onclick: () => irParaCarta({ url: docLido.url, pdfUrl: docLido.pdfUrl, cdDoc: docLido.cdDoc, rotulo: docLido.rotulo, elLinha: docLido.elLinha, ctx: trechoMem })
       },
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px' },
           h('span', { class: 'izanagi-badge badge-cpf' }, '⚡ MATCH NO PDF LIDO'),
           h('span', { class: 'jr-muted', style: 'font-weight:600;color:var(--accent-gold)' }, docLido.rotulo || 'Documento')),
-        h('div', { style: 'margin:4px 0' }, '…' + trechoMem + '…'),
+        h('div', { style: 'margin:4px 0' }, '…', ...destacarTermoNodes(trechoMem, alvo), '…'),
         trechoMemLongo.length > trechoMem.length + 25 ? h('details', { class: 'izanagi-esc-det', onclick: (e) => e.stopPropagation() },
           h('summary', null, 'Ver contexto ampliado'),
-          h('div', { style: 'margin-top:4px;line-height:1.4;color:#e2e8f0' }, '…' + trechoMemLongo + '…')) : null,
+          h('div', { style: 'margin-top:4px;line-height:1.4;color:#e2e8f0' }, '…', ...destacarTermoNodes(trechoMemLongo, alvo), '…')) : null,
         h('div', { style: 'display:flex;gap:8px;margin-top:4px' },
           h('a', {
             href: '#',
-            onclick: (e) => { e.preventDefault(); e.stopPropagation(); irParaCarta({ url: docLido.url, pdfUrl: docLido.pdfUrl, cdDoc: docLido.cdDoc, rotulo: docLido.rotulo, elLinha: docLido.elLinha }); }
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); irParaCarta({ url: docLido.url, pdfUrl: docLido.pdfUrl, cdDoc: docLido.cdDoc, rotulo: docLido.rotulo, elLinha: docLido.elLinha, ctx: trechoMem }); }
           }, '🎯 Destacar na página'),
           pdfMemSafe ? h('a', {
             href: pdfMemSafe,
@@ -2891,11 +3109,26 @@
     }, 1500);
   }
 
+  let statusAutoTimer = null;
   function setStatus(msg) {
     if (!ui.status) return;
+    clearTimeout(statusAutoTimer);
+    statusAutoTimer = null;
     const txt = String(msg || '').trim();
     ui.status.textContent = txt;
-    ui.status.hidden = !txt || /^Status:\s*pronto\.?$/i.test(txt);
+    const ehPronto = !txt || /^Status:\s*pronto\.?$/i.test(txt);
+    ui.status.hidden = ehPronto;
+    // Mensagens transitórias (feedback de clique/busca/interrupção/limpeza) somem após 5s para não travar avisos reais
+    if (!ehPronto && !/^Status:\s/i.test(txt) && /^(?:Dados limpos|Varredura interrompida|Concluído:|✅ OCR concluído|⚠️ OCR |Histórico de vínculos|Destacado na tela|Não foi possível|Termo de busca|Carta em segredo)/i.test(txt)) {
+      statusAutoTimer = setTimeout(() => {
+        statusAutoTimer = null;
+        if (ui.status && ui.status.textContent === txt) {
+          ui.status.textContent = 'Status: pronto.';
+          ui.status.hidden = true;
+          agendarUI();
+        }
+      }, 5000);
+    }
   }
 
   async function copiar(texto, rotulo, btnEl) {
@@ -3011,7 +3244,8 @@
     adapterAtivo = A.detectarAdapter(location, document);
     setStatus('Gerando diagnóstico…');
     const docs = documentosAcessiveis();
-    const anexosTodos = coletarAnexos();
+    const ehWrapperDiag = IS_TOP && ehWrapperIframeTribunal();
+    const anexosTodos = ehWrapperDiag ? [] : coletarAnexos();
     const todos = anexosTodos.slice(0, 4);
     const diagMain = await obterLogRedeMain();
     const logRede = diagMain.log || [];
@@ -3028,7 +3262,7 @@
       `Coleta atual: ${stats.movs} movs | ${stats.pdfs} PDFs/docs lidos | ${stats.escaneados} escaneados | ${stats.falhas || 0} falhas | ${totalCampos} dados extraídos`,
       `Anexos por link direto: ${anexosTodos.length} | Gatilhos interativos/ícones na tela: ${interativos} | Intimações: ${opts.incluirIntimacoes ? 'ligada' : 'desligada'}`,
       `Cache de URLs: ${cache.size} | Payloads JSON/GraphQL: ${jsonPayloadsCount} (${urlsPdfJsonSessao.size} URLs PDF) | Docs Velvet: ${escDocs.size}`,
-      `Processo detectado: ${processo || '(nenhum)'} | Página de lista: ${ehPaginaDeLista() ? 'sim' : 'não'} | Classe: ${fpSessao.classe || '—'}`,
+      `Processo detectado: ${processo || '(nenhum)'} | Página de lista: ${ehPaginaDeLista() ? 'sim' : 'não'}${ehWrapperDiag ? ' | Wrapper iframe: sim' : ''} | Classe: ${fpSessao.classe || '—'}`,
       `Digital da sessão: ${fpSessao.bos.size} BO(s), ${fpSessao.ips.size} IP(s), ${fpSessao.reus.size} réu(s), ${fpSessao.datasMovs.size} datas mov., ${fpSessao.cnjsCitados.size} CNJ(s) citado(s) | Vínculos ativos: ${vinculosSessao.length}`,
       ''
     ];
@@ -3141,14 +3375,38 @@
             for (const uPd of resAdapter.urls.slice(0, 3)) {
               linhas.push(`    -> ${redigir(uPd)}`);
               try {
-                const rPd = await baixar(uPd);
+                const errPd = { lerCorpoErro: true };
+                const rPd = await baixar(uPd, errPd);
                 if (rPd) {
                   const bytesPd = rPd.buf.byteLength;
                   const ehPdfPd = ehPDF(rPd.buf);
-                  const txtPdf = ehPdfPd ? await pdfParaTexto(rPd.buf, null, { silencioso: true }) : '';
-                  linhas.push(`       status 200, ${rPd.ct}, ${bytesPd} bytes, PDF: ${ehPdfPd ? 'SIM!' : 'não'}, texto extraído: ${txtPdf.length} chars`);
+                  const ehRtfPd = !ehPdfPd && ehRTF(rPd.buf);
+                  const txtPdf = ehPdfPd
+                    ? await pdfParaTexto(rPd.buf, null, { silencioso: true })
+                    : (ehRtfPd ? rtfParaTexto(rPd.buf) : '');
+                  linhas.push(`       status 200, ${rPd.ct}, ${bytesPd} bytes, ${ehRtfPd ? 'RTF: SIM!' : `PDF: ${ehPdfPd ? 'SIM!' : 'não'}`}, texto extraído: ${txtPdf.length} chars`);
                 } else {
-                  linhas.push('       falha ao baixar endpoint do PDF');
+                  const detErr = [
+                    errPd.motivo || 'erro',
+                    errPd.ct || '',
+                    errPd.redirecionado ? `redir=${redigir(errPd.redirecionado)}` : '',
+                    errPd.trecho ? `corpo="${errPd.trecho}"` : ''
+                  ].filter(Boolean).join(', ');
+                  linhas.push(`       falha ao baixar endpoint do PDF (${detErr})`);
+                  if (/\/pastadigital\/getPDF\.do\?/i.test(uPd)) {
+                    const uRtfFallback = uPd.replace(/\/pastadigital\/getPDF\.do\?/i, '/pastadigital/getRTF.do?');
+                    const errRtf = { lerCorpoErro: true };
+                    const rRtfDiag = await baixar(uRtfFallback, errRtf);
+                    if (rRtfDiag) {
+                      const ehRtfFb = ehRTF(rRtfDiag.buf);
+                      const ehPdfFb = !ehRtfFb && ehPDF(rRtfDiag.buf);
+                      const txtFb = ehRtfFb ? rtfParaTexto(rRtfDiag.buf) : (ehPdfFb ? await pdfParaTexto(rRtfDiag.buf, null, { silencioso: true }) : '');
+                      linhas.push(`       fallback getRTF.do -> status 200, ${rRtfDiag.ct}, ${rRtfDiag.buf.byteLength} bytes, ${ehRtfFb ? 'RTF: SIM!' : (ehPdfFb ? 'PDF: SIM!' : 'RTF: não')}, texto extraído: ${txtFb.length} chars`);
+                    } else {
+                      const detRtf = [errRtf.motivo || 'erro', errRtf.ct || '', errRtf.trecho ? `corpo="${errRtf.trecho}"` : ''].filter(Boolean).join(', ');
+                      linhas.push(`       fallback getRTF.do -> falhou (${detRtf})`);
+                    }
+                  }
                 }
               } catch (ePd) {
                 linhas.push('       erro: ' + (ePd && ePd.message));
@@ -3238,8 +3496,8 @@
           if (IGNORAR_NAV_DIAG.test(tx) || /legislacao|resolucao|rescnj/i.test(hr + ' ' + tx)) continue;
           if (filtrarNav && hr && EH_REDE_SOCIAL.test(hr)) continue;
           contLinks++;
-          const hrLimpo = hr.startsWith('javascript:') ? hr.slice(0, 80) : redigir(hr);
-          const ocLimpo = oc.replace(/(ticket|token|senha|cpf|cnpj|CodigoVerificacao)=[^&'"\s)]*/gi, '$1=…').slice(0, 90);
+          const hrLimpo = (!hr || hr === '#') ? hr : (hr.startsWith('javascript:') ? hr.slice(0, 80) : redigir(hr));
+          const ocLimpo = oc.replace(/(ticket|token|senha|cpf|cnpj|CodigoVerificacao)=[^&'"\s)]*/gi, '$1=…').slice(0, 160);
           linhas.push(`  [${el.tagName.toLowerCase()}${iconeInfo ? ' (' + iconeInfo + ')' : ''}] txt="${tx}"${aria && aria !== tx ? ' aria="' + aria.slice(0, 40) + '"' : ''} href="${hrLimpo}"${ocLimpo ? ' act="' + ocLimpo + '"' : ''}`);
         }
       }
@@ -3376,8 +3634,12 @@
     ui.btnCopyProc = h('button', {
       class: 'jr-copy izanagi-proc-copy',
       hidden: true,
-      title: 'Copiar número do processo (CNJ)',
-      onclick: (e) => { if (processo) copiar(processo, 'CNJ', e.currentTarget); }
+      title: 'Copiar número do processo (Shift+clique: só dígitos)',
+      onclick: (e) => {
+        if (!processo) return;
+        const val = e.shiftKey ? processo.replace(/\D/g, '') : processo;
+        copiar(val, e.shiftKey ? 'CNJ (só dígitos)' : 'CNJ', e.currentTarget);
+      }
     }, '⧉');
     ui.sistema = h('span', { class: 'izanagi-badge badge-end izanagi-sis-badge', style: 'margin-left:4px' }, adapterAtivo.nome);
     ui.miniCnt = h('span', { class: 'izanagi-mini-cnt', title: 'Dados e PDFs lidos neste processo' }, '0 PDFs');
@@ -3393,6 +3655,17 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.1', [
+        'Rede, Downloads & OCR (Bloco 1): corrigido download 3xx no Service Worker MV3 (redirect:"follow" com validação pós-redirect), curva de contraste contínua + histograma percentil 1%/99% no OCR (sem halos em dígitos de CPF/CNJ), cancelamento instantâneo de workers sem trava de 45s, proteção contra vazamento de jobsAtivos/RAM na fila, limite de bytes real na filaBoot e decodificação automática Latin-1/Windows-1252 em portais legados.',
+        'Precisão Jurídica — Parser & Velvet (Bloco 2): corrigidos "art. 217 - A" (estupro de vulnerável), folhas "(fls. 121)" não viram mais crimes, listas compostas de artigos não misturam parágrafos, 2º "Diante do exposto" não apaga condenação, pena rejeitada não sobrescreve pena definitiva, leitura de pena sem a palavra literal "pena", bloqueio de falsos positivos (extinção cível, incidente procedente, baixa pós-trânsito), tabela de apensos na capa (ehCapa) sem cortar em "Classe", e-mails em CAIXA ALTA, sufixo "FILHO", CEPs com ponto, Lei 7.716 art. 2º-A (injúria racial) e Lei 13.869/19.',
+        'Adapters, SPA & HUD (Blocos 3 e 4): corrigidos AdapterEproc (hífen), isolamento do SEEU em HTML intermediário, links PJe ?ca= e bloqueios explícitos no extrairLinkUniversal, coletarMovsDom O(N) e texto de movimentações sem colar células <td> ou <script>, ehPaginaDeLista no Escavador/TJMG/TJRS/TJMS, painel aberto no boot sem nascer zerado, status transitório com auto-fechamento, destaque <mark> na busca, Shift+clique para copiar só dígitos, chips +N docs/👁 preservados, modo Velvet sem vazamentos amarelos, popup 3×2 simétrico e 4 correções nos minigames.',
+        'e-SAJ RTF & Proteção de Portais Wrapper (TJSP/TJRS): fallback automático getPDF.do → getRTF.do (com suporte a tabelas RTF \\cell/\\row) para despachos antigos em .rtf, diagnóstico HTTP detalhado com status/flags técnicas sem PII, filtro contra shell da Pasta Digital no canal NET, detecção de wrappers com iframe de consulta (TJRS /consulta-processual/) e bloqueio global de menus (<header>/<nav>/<footer>) e páginas institucionais.'
+      ]],
+      ['4.7.0', [
+        'Cobertura nacional completa (todos os 27 TJs, TRFs 1–6, TRTs 1–24, TSE/TRE e Escavador): corrigida a detecção de 5 portais que caíam no adapter errado ou genérico (TJAM Projudi, TJSC eprocwebcon, TJTO eprocV2, TRF-4 e TRE/TSE PJe Unificado).',
+        '11 novos adapters dedicados para sistemas próprios: TJMG legado (www4/juridico/sf), TJRS, TJPE (Consulta Unificada), TJES (Consulta Unificada / CFM), TJSE, TJAP (Tucujuris), TJPB legado, TJRO (APPG), TJBA Portal, TRFs (TRF1/BalcãoJus TRF2/TRF5/TRF6) e Escavador (escavador.com).',
+        'Links ↗ de todos os tribunais atualizados (TJMS cpopg5, TJBA consultapublicapje, TJDFT, TJMG, TJPR, TJRN, TJRR PJe, TJSE nova-consulta, TJTO, TRF3/5/6 e suporte a processos eleitorais TSE/TRE).'
+      ]],
       ['4.6.1', [
         'Nova identidade visual: logo oficial do Izanagi (Persona 4) nos ícones da extensão, no popup e no cabeçalho da HUD.',
         'Velvet Room com a Limousine do Igor (Persona 4): ao abrir a aba Velvet, o emblema do cabeçalho troca para o medalhão da Limousine e o topo da aba exibe o banner panorâmico da Limousine na névoa azul.'
@@ -3552,7 +3825,16 @@
       class: 'izanagi-input',
       placeholder: 'Buscar nas cartas/PDFs (penhora, alvará, cpf)…',
       oninput: () => { ui.btnLimparBusca.hidden = !ui.termo.value; },
-      onkeydown: (e) => { if (e.key === 'Enter') buscar(ui.termo.value.trim()); }
+      onkeydown: (e) => {
+        if (e.key === 'Enter') buscar(ui.termo.value.trim());
+        else if (e.key === 'Escape') {
+          ui.termo.value = '';
+          ui.btnLimparBusca.hidden = true;
+          if (ui.resultsBox) ui.resultsBox.hidden = true;
+          if (ui.results) ui.results.textContent = '';
+          documentosAcessiveis().forEach((dIt) => dIt.querySelectorAll('.izanagi-highlight').forEach((elH) => elH.classList.remove('izanagi-highlight')));
+        }
+      }
     });
 
     const cbAuto = h('input', { type: 'checkbox', onchange: (e) => { opts.autoAnexos = e.target.checked; salvarOpts(); } });
@@ -3577,7 +3859,10 @@
     const alternarLargura = () => {
       opts.largo = !opts.largo;
       if (ui.painel) ui.painel.classList.toggle('largo', opts.largo);
-      if (ui.btnLargura) ui.btnLargura.title = opts.largo ? 'Voltar para largura padrão' : 'Expandir largura do painel';
+      if (ui.btnLargura) {
+        ui.btnLargura.classList.toggle('ativo', opts.largo);
+        ui.btnLargura.title = opts.largo ? 'Voltar para largura padrão' : 'Expandir largura do painel';
+      }
       salvarOpts();
     };
 
@@ -3638,7 +3923,10 @@
         if (typeof salvo.largo === 'boolean') {
           opts.largo = salvo.largo;
           painel.classList.toggle('largo', opts.largo);
-          if (ui.btnLargura) ui.btnLargura.title = opts.largo ? 'Voltar para largura padrão' : 'Expandir largura do painel';
+          if (ui.btnLargura) {
+            ui.btnLargura.classList.toggle('ativo', opts.largo);
+            ui.btnLargura.title = opts.largo ? 'Voltar para largura padrão' : 'Expandir largura do painel';
+          }
         }
         cbAuto.checked = opts.autoAnexos;
         cbInt.checked = opts.incluirIntimacoes;
@@ -3655,6 +3943,7 @@
           opts.lado = salvo.lado;
         }
         aplicarPosicaoPainel();
+        if (!opts.minimizado) agendarUI();
       });
     } catch (e) {}
     aplicarPosicaoPainel();
@@ -3714,17 +4003,45 @@
   }
 
   // ---------------------------------------------------------------- Escrivão (motivos, decisões, juízo, apensos)
+  const fontesExpandidas = new Set();
+  const olhosAbertos = new Map();
+  let docMetaVer = 0;
+
   function chipFonte(f) {
     const d = obterMetaDoc(f.url || f.pdfUrl, f.cdDoc);
     const rot = (d && montarRotuloFonte(d, f.tipo)) || f.rotulo || 'Documento';
     return h('span', { class: 'jr-src-chip ' + (f.tipo === 'tela' ? 'tela' : 'pdf'), title: 'Clique para destacar este documento na página', onclick: () => irParaCarta(f) }, (f.tipo === 'tela' ? '🖥️ ' : '📄 ') + rot);
+  }
+  function montarFontesRecolhiveis(fontes, chaveExpand, limite, renderChipFn) {
+    const wrap = h('div', { class: 'jr-sources' });
+    const renderizar = () => {
+      wrap.textContent = '';
+      const aberto = fontesExpandidas.has(chaveExpand);
+      const lista = (aberto || fontes.length <= limite) ? fontes : fontes.slice(0, limite);
+      lista.forEach((f, idx) => wrap.append(renderChipFn(f, idx)));
+      if (fontes.length > limite) {
+        const ocultas = fontes.length - limite;
+        wrap.append(h('button', {
+          class: 'jr-src-more',
+          title: aberto ? 'Recolher documentos extras' : `Mostrar mais ${ocultas} documento(s)`,
+          onclick: (e) => {
+            e.stopPropagation();
+            if (aberto) fontesExpandidas.delete(chaveExpand);
+            else fontesExpandidas.add(chaveExpand);
+            renderizar();
+          }
+        }, aberto ? '− recolher' : `+${ocultas} doc${ocultas > 1 ? 's' : ''}`));
+      }
+    };
+    renderizar();
+    return wrap;
   }
   function linhaCopiavel(valor, rotulo, fontes, extra) {
     return h('div', { class: 'jr-item-wrap' },
       h('div', { class: 'jr-item' },
         h('span', { class: 'jr-item-val' }, valor, extra || null),
         h('button', { class: 'jr-copy', title: 'Copiar', onclick: (e) => copiar(valor, rotulo, e.currentTarget) }, '⧉')),
-      fontes && fontes.length ? h('div', { class: 'jr-sources' }, fontes.map(chipFonte)) : null);
+      fontes && fontes.length ? montarFontesRecolhiveis(fontes, 'esc|' + rotulo + '|' + valor.slice(0, 40), 3, (f) => chipFonte(f)) : null);
   }
   // Junta o que foi lido em todos os anexos (o mais recente primeiro).
   function consolidarEscrivao() {
@@ -3854,7 +4171,7 @@
             botoesPuloCNJ(procPrincipal.numero)),
           h('div', { class: 'izanagi-banner-row' },
             h('strong', { style: 'font-variant-numeric:tabular-nums' }, procPrincipal.numero),
-            h('button', { class: 'jr-copy', title: 'Copiar CNJ principal', onclick: (e) => copiar(procPrincipal.numero, 'Processo principal', e.currentTarget) }, '⧉')))
+            h('button', { class: 'jr-copy', title: 'Copiar CNJ principal (Shift+clique: só dígitos)', onclick: (e) => copiar(e.shiftKey ? procPrincipal.numero.replace(/\D/g, '') : procPrincipal.numero, e.shiftKey ? 'CNJ principal (só dígitos)' : 'Processo principal', e.currentTarget) }, '⧉')))
       );
     }
 
@@ -3867,7 +4184,7 @@
             botoesPuloCNJ(v.cnj, v.url)),
           h('div', { class: 'izanagi-banner-row' },
             h('strong', { style: 'font-variant-numeric:tabular-nums' }, v.cnj, v.classe ? h('span', { class: 'jr-muted', style: 'margin-left:5px;font-weight:400' }, `(${v.classe})`) : null),
-            h('button', { class: 'jr-copy', title: 'Copiar CNJ vinculado', onclick: (e) => copiar(v.cnj, 'CNJ vinculado', e.currentTarget) }, '⧉')),
+            h('button', { class: 'jr-copy', title: 'Copiar CNJ vinculado (Shift+clique: só dígitos)', onclick: (e) => copiar(e.shiftKey ? v.cnj.replace(/\D/g, '') : v.cnj, e.shiftKey ? 'CNJ vinculado (só dígitos)' : 'CNJ vinculado', e.currentTarget) }, '⧉')),
           h('div', { class: 'izanagi-vinc-motivos' }, v.motivos.join(' · ')),
           v.nivel === 'identidade'
             ? h('div', { class: 'izanagi-op-tip', style: 'color:#c4b5fd' }, v.outroTemCpf ? '💡 O outro processo já tem CPF extraído na sessão — ajuda a confirmar que é a mesma pessoa (não é apenso).' : '💡 Mesmo advogado na sessão — indício de mesma pessoa (não necessariamente apenso).')
@@ -3998,8 +4315,12 @@
     const caixas = [];
     const vazio = !c.motivos.size && !c.decisoes.length && !c.juizos.size;
     if (ui.urlBannerVelvetLimo) {
-      caixas.push(h('div', { class: 'izanagi-velvet-banner', title: 'Velvet Room' },
-        h('img', { class: 'izanagi-velvet-banner-img', src: ui.urlBannerVelvetLimo, alt: 'Velvet Room' })));
+      // Reaproveita o mesmo elemento <img> para não piscar o banner quando novos PDFs chegam em segundo plano
+      if (!ui.velvetBannerEl) {
+        ui.velvetBannerEl = h('div', { class: 'izanagi-velvet-banner', title: 'Velvet Room' },
+          h('img', { class: 'izanagi-velvet-banner-img', src: ui.urlBannerVelvetLimo, alt: 'Velvet Room' }));
+      }
+      caixas.push(ui.velvetBannerEl);
     }
     if (!vazio) {
       const rasc = rascunhoEscrivao(c);
@@ -4048,9 +4369,9 @@
                   ap.origemCapa ? '✅ capa' : (ap.confirmado ? '✅ direto' : '🔍 menção')),
                 h('span', { class: 'izanagi-badge badge-end', style: 'font-size:9px' }, ap.tipo),
                 botoesPuloCNJ(ap.numero))),
-            h('button', { class: 'jr-copy', title: 'Copiar', onclick: (e) => copiar(ap.numero, 'Processo apenso', e.currentTarget) }, '⧉')),
+            h('button', { class: 'jr-copy', title: 'Copiar (Shift+clique: só dígitos)', onclick: (e) => copiar(e.shiftKey ? ap.numero.replace(/\D/g, '') : ap.numero, e.shiftKey ? 'Apenso (só dígitos)' : 'Processo apenso', e.currentTarget) }, '⧉')),
           ap.trecho ? h('div', { class: 'jr-muted', style: 'font-size:10px;line-height:1.3' }, ap.origemCapa ? ap.trecho : `…${ap.trecho}…`) : null,
-          fontes && fontes.length ? h('div', { class: 'jr-sources' }, fontes.map(chipFonte)) : null))
+          fontes && fontes.length ? montarFontesRecolhiveis(fontes, 'ap|' + ap.numero, 3, (f) => chipFonte(f)) : null))
       ] : h('div', { class: 'jr-muted' }, 'Nenhum localizado ainda')));
     return caixas;
   }
@@ -4106,7 +4427,7 @@
       setStatus(extra.length ? 'Status: ' + extra.join(' · ') : 'Status: pronto.');
     }
 
-    const novaVinc = 'v' + vinculosVer + '§' + processo;
+    const novaVinc = 'v' + vinculosVer + '§' + processo + '§' + (fpSessao.classe || '') + '§' + (ehPaginaDeLista() ? 1 : 0);
     if (novaVinc !== sigVinc) {
       sigVinc = novaVinc;
       renderVinculosBox();
@@ -4133,7 +4454,7 @@
       }
     }
 
-    const novaRepo = 'r' + repoVer + '§' + processo;
+    const novaRepo = 'r' + repoVer + '§m' + docMetaVer + '§' + processo;
     if (ui.aba !== 'dados' || novaRepo === sigRepo) return;
     sigRepo = novaRepo;
     ui.secoes.textContent = '';
@@ -4156,6 +4477,7 @@
       const corpo = lista.map((it) => {
         const fontes = it.fontes && it.fontes.length ? it.fontes : [{ tipo: 'tela', rotulo: 'Capa / Tela' }];
         const primeiraComDoc = fontes.find((f) => f.url || f.pdfUrl || f.cdDoc || f.elLinha) || fontes.find((f) => f.rotulo && !/^Capa/i.test(f.rotulo)) || fontes[0];
+        const chaveItem = tipo + '|' + it.v;
         const ctxBox = h('div', { class: 'jr-ctx-box', hidden: true });
         const criarChipFonteDado = (f, idxF) => {
           const ehDoc = !!(f.url || f.pdfUrl || f.cdDoc || f.tipo === 'pdf');
@@ -4164,6 +4486,11 @@
           const rotuloChip = (d && montarRotuloFonte(d, f.tipo)) || f.rotulo;
           const ctxFonte = f.ctx || it.ctx || '';
           const chaveOlho = String(idxF);
+          if (ctxFonte && olhosAbertos.get(chaveItem) === chaveOlho) {
+            ctxBox.dataset.src = chaveOlho;
+            ctxBox.textContent = `[${rotuloChip}] …${ctxFonte}…`;
+            ctxBox.hidden = false;
+          }
           return h('span', { style: 'display:inline-flex;align-items:center;gap:2px;max-width:100%' },
             h('span', {
               class: 'jr-src-chip ' + (ehDoc ? 'pdf' : 'tela'),
@@ -4176,10 +4503,15 @@
               onclick: (e) => {
                 e.stopPropagation();
                 const jaMesmo = !ctxBox.hidden && ctxBox.dataset.src === chaveOlho;
-                if (jaMesmo) { ctxBox.hidden = true; return; }
+                if (jaMesmo) {
+                  ctxBox.hidden = true;
+                  olhosAbertos.delete(chaveItem);
+                  return;
+                }
                 ctxBox.dataset.src = chaveOlho;
                 ctxBox.textContent = `[${rotuloChip}] …${ctxFonte}…`;
                 ctxBox.hidden = false;
+                olhosAbertos.set(chaveItem, chaveOlho);
               }
             }, '👁') : null,
             linkPdf ? h('a', {
@@ -4191,22 +4523,8 @@
               onclick: (e) => e.stopPropagation()
             }, '↗') : null);
         };
-        const sourcesEl = h('div', { class: 'jr-sources' });
-        const visiveis = fontes.slice(0, 2);
-        const ocultas = fontes.slice(2);
-        visiveis.forEach((f, idxF) => sourcesEl.append(criarChipFonteDado(f, idxF)));
-        if (ocultas.length) {
-          const btnMais = h('button', {
-            class: 'jr-src-more',
-            title: `Mostrar mais ${ocultas.length} documento(s) com este dado`,
-            onclick: (e) => {
-              e.stopPropagation();
-              btnMais.remove();
-              ocultas.forEach((f, idxO) => sourcesEl.append(criarChipFonteDado(f, idxO + 2)));
-            }
-          }, `+${ocultas.length} doc${ocultas.length > 1 ? 's' : ''}`);
-          sourcesEl.append(btnMais);
-        }
+        const sourcesEl = montarFontesRecolhiveis(fontes, 'dado|' + chaveItem, 2, criarChipFonteDado);
+        const aceitaSoDigitos = TIPO_MONO.has(tipo) && !it.v.includes('*');
         return h('div', { class: 'jr-item-wrap', title: it.ctx ? 'Trecho: …' + it.ctx + '…' : '' },
           h('div', { class: 'jr-item' },
             h('span', {
@@ -4214,7 +4532,14 @@
               title: 'Clique para ir até a carta/movimentação onde este dado aparece',
               onclick: () => irParaCarta(primeiraComDoc)
             }, it.v, (tipo === 'cpfs' && it.v.includes('*')) ? h('span', { class: 'izanagi-badge badge-mae', style: 'margin-left:6px;font-size:9px;vertical-align:middle' }, 'PARCIAL') : null),
-            h('button', { class: 'jr-copy', title: 'Copiar valor', onclick: (e) => copiar(it.v, rotulo, e.currentTarget) }, '⧉')),
+            h('button', {
+              class: 'jr-copy',
+              title: aceitaSoDigitos ? 'Copiar valor (Shift+clique: só dígitos)' : 'Copiar valor',
+              onclick: (e) => {
+                const val = (aceitaSoDigitos && e.shiftKey) ? it.v.replace(/\D/g, '') : it.v;
+                copiar(val, (aceitaSoDigitos && e.shiftKey) ? `${rotulo} (só dígitos)` : rotulo, e.currentTarget);
+              }
+            }, '⧉')),
           sourcesEl,
           ctxBox);
       });
@@ -4295,11 +4620,17 @@
   function desativarModoHost() {
     IS_TOP = false;
     sigVinc = sigOcr = sigRepo = sigEsc = '';
+    if (typeof fontesExpandidas !== 'undefined') fontesExpandidas.clear();
+    if (typeof olhosAbertos !== 'undefined') olhosAbertos.clear();
     if (fecharGameRef) { try { fecharGameRef(); } catch (e) {} }
+    fecharGameRef = null;
+    toggleGameRef = null;
     clearTimeout(uiTimer); uiTimer = null;
     clearTimeout(vinculosTimer); vinculosTimer = null;
+    clearTimeout(statusAutoTimer); statusAutoTimer = null;
     if (hostIntervalId) { clearInterval(hostIntervalId); hostIntervalId = null; }
     if (host) { try { host.remove(); } catch (e) {} host = null; shadow = null; }
+    ui.painel = ui.secoes = ui.escSecoes = ui.status = ui.toast = ui.velvetBannerEl = null;
     if (!EH_JANELA_TOPO && !onResizePromover) {
       onResizePromover = () => { clearTimeout(resizePromoverTimer); resizePromoverTimer = setTimeout(tentarPromoverHost, 200); };
       window.addEventListener('resize', onResizePromover);
