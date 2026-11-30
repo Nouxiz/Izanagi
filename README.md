@@ -1,4 +1,4 @@
-# Izanagi — Investigador de Processos & PDFs (v4.7.9)
+# Izanagi — Investigador de Processos & PDFs (v4.7.10)
 
 Extensão Chrome (Manifest V3) para extração automática de dados cadastrais, leitura de certidões/PDFs/RTFs (PDF.js + OCR local via Tesseract) e análise de autos em portais judiciais brasileiros (`.jus.br`), **Jusbrasil BGC**, **Juspro** e **Escavador**.
 

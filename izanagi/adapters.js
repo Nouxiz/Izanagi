@@ -21,7 +21,11 @@
     const doc = el.ownerDocument || (win && win.document) || document;
     const w = win || (doc && doc.defaultView) || window;
     const anchorJs = el.closest ? el.closest('a[href]') : (el.tagName === 'A' ? el : null);
-    const temHrefJs = !!(anchorJs && /^\s*javascript:/i.test(anchorJs.getAttribute('href') || ''));
+    const hrAnchor = anchorJs ? (anchorJs.getAttribute('href') || '').trim() : '';
+    const temHrefJs = !!(anchorJs && /^\s*javascript:/i.test(hrAnchor) && (
+      /^\s*javascript:\s*(?:void\s*\(\s*0?\s*\)|\/\/nop\/?|;|\s)*\s*;?\s*$/i.test(hrAnchor)
+      || !!(anchorJs.getAttribute('onclick') || '').trim()
+    ));
     let ev;
     try {
       ev = new MouseEvent('click', { bubbles: true, cancelable: true, view: w });
@@ -965,15 +969,19 @@
           const vistos = new Set();
           for (const tr of linhas) {
             if (!tr || tr.offsetParent === null || tr.closest('#izanagi-panel, thead, .navigator, .pagination')) continue;
-            // Ignora sub-linhas de arquivos já expandidas (colspan grande)
-            if (tr.querySelector('td[colspan]') && !tr.querySelector('a[href="javascript://nop/"]')) continue;
-            const links = Array.from(tr.querySelectorAll('a, button, span[onclick], img[onclick]'));
+            // Ignora apenas sub-linhas já expandidas de arquivos (1 célula ocupando >=3 colunas), sem descartar linhas de movimentação que tenham td[colspan="2"]
+            const soCelulaSpan = !!(tr.cells && tr.cells.length === 1 && Number(tr.cells[0].getAttribute('colspan') || 1) >= 3);
+            if (soCelulaSpan && !tr.querySelector('a[href="javascript://nop/"]')) continue;
+            const links = Array.from(tr.querySelectorAll('a, button, span[onclick], img[onclick], i[onclick], em[onclick], div[onclick], td[onclick], input[type="image"], input[type="button"], i.fa, span.fa, em.fa'));
             for (const el of links) {
               if (!el || el.offsetParent === null || el.__izanagiProjudiExp) continue;
               if (el.closest('#izanagi-panel, thead, th, .navigator, .pagination')) continue;
+              // Se for ícone <i>/<span> dentro de <a> ou <button> sem onclick próprio, deixa o <a>/<button> pai cuidar
+              if (/^(?:I|EM|SPAN)$/.test(el.tagName) && !el.getAttribute('onclick') && el.closest('a, button')) continue;
 
               const hr = (el.getAttribute('href') || '').trim();
               const oc = (el.getAttribute('onclick') || '').trim();
+              const jsCall = oc + (/^javascript:/i.test(hr) ? ' ' + hr : '');
               const cls = (el.getAttribute('class') || '').toString();
               const idEl = (el.getAttribute('id') || '').toString();
               const title = (el.getAttribute('title') || '') + ' ' + (el.getAttribute('aria-label') || '');
@@ -981,20 +989,23 @@
               const img = el.tagName === 'IMG' ? el : el.querySelector('img');
               const imgSrc = img ? (img.getAttribute('src') || '') : '';
               const imgAlt = img ? ((img.getAttribute('alt') || '') + ' ' + (img.getAttribute('title') || '')) : '';
-              const metaStr = (cls + ' ' + idEl + ' ' + title + ' ' + imgSrc + ' ' + imgAlt + ' ' + txt).toLowerCase();
+              const icEl = /^(?:I|EM|SPAN)$/.test(el.tagName) ? el : el.querySelector('i, em, span[class*="fa"], span[class*="glyphicon"]');
+              const icCls = icEl ? (icEl.getAttribute('class') || '').toString() : '';
+              const metaStr = (cls + ' ' + icCls + ' ' + idEl + ' ' + title + ' ' + imgSrc + ' ' + imgAlt + ' ' + txt).toLowerCase();
 
               // Nunca clicar em ícones já abertos (menos/recolher) nem em botões de info/ajuda/copiar/navegação
-              if (/(?:menos|minus|recolh|collaps|fechar|close|excluir|lixeira|invalido|copiar|clipboard|imprimir|print|voltar|ajuda|help|mais\s+informa|detalh)/.test(metaStr)) continue;
-              if (/copyToClipboard|onClickGo|realcar|displayRow/i.test(oc)) continue;
+              if (/(?:menos|minus|recolh|collaps|fechar|close|excluir|lixeira|invalido|copiar|clipboard|imprimir|print|voltar|ajuda|help|mais\s+informa|detalh|chevron-up|caret-up|angle-up|navega[çc][aã]o\s+de\s+arquivo)/.test(metaStr)) continue;
+              if (/copyToClipboard|onClickGo|realcar|displayRow|PassoBusca|ProcessoParte|SessaoVirtual/i.test(jsCall + ' ' + hr)) continue;
 
               const ehJsNop = /^javascript:\/\/nop\/?$/i.test(hr);
               const ehJsVazio = /^(?:javascript:void\(0\);?|#)$/i.test(hr);
-              const ehIconeMais = /(?:^|[/_\-\s])(?:mais|plus|expand|abrir_?arq|ver_?arq|i_?mais|icon_?plus)(?:[/_\-\s.]|$)/i.test(imgSrc + ' ' + imgAlt + ' ' + cls + ' ' + idEl + ' ' + title)
+              const ehIconeMais = /(?:^|[/_\-\s])(?:mais|plus|expand|abrir_?arq|ver_?arq|i_?mais|icon_?plus|fa-plus(?:-[a-z]+)?|fa-folder(?:-[a-z]+)?|fa-paperclip|fa-file(?:-[a-z]+)?|fa-chevron-down|fa-caret-down|fa-angle(?:-double)?-down|fa-search-plus)(?:[/_\-\s.]|$)/i.test(imgSrc + ' ' + imgAlt + ' ' + cls + ' ' + icCls + ' ' + idEl + ' ' + title)
                 || /^\[\+\]$|^\+$/.test(txt);
-              const ehExpandirArq = /(?:expandir|exibir|mostrar|ver)\s+(?:arquivos|documentos|anexos|movimenta)/i.test(title + ' ' + imgAlt);
+              const ehExpandirArq = /(?:expandir|exibir|mostrar|ver|visualizar|abrir|listar|carregar)\s+(?:os\s+)?(?:arquivos|documentos|anexos|pe[çc]as|movimenta)|\barquivos?\s+da\s+movimenta|\banexos?\s+da\s+movimenta/i.test(title + ' ' + imgAlt + ' ' + txt);
+              const ehChamadaArqProjudi = /(?:MovimentacaoArquivo|Id_Movimentacao|listarArq|carregarArq|buscarArq|exibirArq|mostrarArq|abrirArq|verArq|expandirMov|mostraOculta|exibeOculta|ajax)/i.test(jsCall);
 
-              // No TJPR (Projudi v25), o botão `+` de cada movimentação com arquivos é `<a href="javascript://nop/">`
-              if (!(ehJsNop || ehIconeMais || ehExpandirArq || (ehJsVazio && (img || /expand|arquiv|mov/i.test(oc + ' ' + cls + ' ' + idEl))))) {
+              // No TJPR (Projudi v25), o botão `+` é `<a href="javascript://nop/">`; no TJGO (#TabelaArquivos) pode usar ícone FontAwesome ou onclick AJAX MovimentacaoArquivo
+              if (!(ehJsNop || ehIconeMais || ehExpandirArq || ehChamadaArqProjudi || (ehJsVazio && (img || icEl || /expand|arquiv|mov/i.test(oc + ' ' + cls + ' ' + icCls + ' ' + idEl))))) {
                 continue;
               }
 
@@ -1104,7 +1115,9 @@
 
     extrairUrlDeElemento(el, loc) {
       const hr = (el.getAttribute('href') || '').trim();
-      if (hr && /BuscaProcesso\?/i.test(hr) && /PassoBusca=/i.test(hr) && !/Id_MovimentacaoArquivo=/i.test(hr)) {
+      const oc = (el.getAttribute('onclick') || '').trim();
+      const fonte = hr + ' ' + oc;
+      if (/BuscaProcesso\?/i.test(fonte) && /PassoBusca=/i.test(fonte) && !/Id_MovimentacaoArquivo=/i.test(fonte)) {
         return false;
       }
       return null;
@@ -1114,6 +1127,7 @@
       if (!onclick) return null;
       const mUrl = onclick.match(/['"]((?:https?:\/\/[^'"]+|BuscaProcesso\?[^'"]+|(?:\/[^'"]*)?(?:movimentacao|documento|arquivo|download|peca)\.do\?[^'"]+|[^'"]*(?:MovimentacaoArquivo|ArquivoProcesso|visualizarArquivo|downloadArquivo)[^'"]*(?:\?[^'"]+|\.[a-z]{2,5}(?:[?#][^'"]*)?)))['"]/i);
       if (mUrl && !/\.(?:gif|png|jpe?g|svg|css|js|ico)(?:[?#]|$)/i.test(mUrl[1])) {
+        if (/BuscaProcesso\?/i.test(mUrl[1]) && /PassoBusca=/i.test(mUrl[1]) && !/Id_MovimentacaoArquivo=/i.test(mUrl[1])) return false;
         try { return new URL(mUrl[1], loc.href).href; } catch (e) {}
       }
       const mId = /(?:abrirArquivo|visualizarArquivo|downloadArquivo|verArquivo|abrirDocumento)\s*\(\s*['"]?(\d{4,15})['"]?/i.exec(onclick);
@@ -2526,6 +2540,7 @@
 
     if (urlFinal && !ehUrlHttp(urlFinal)) return null;
     if (urlFinal && IGNORAR_LINK.test(urlFinal)) return null;
+    if (urlFinal && /BuscaProcesso\?/i.test(urlFinal) && /[?&]PassoBusca=/i.test(urlFinal) && !/[?&]Id_MovimentacaoArquivo=/i.test(urlFinal)) return null;
     if (urlFinal && /\.(?:gif|png|jpe?g|svg|webp|css|js|ico|woff2?|ttf)(?:[?#]|$)/i.test(urlFinal)) return null;
     if (urlFinal) {
       try {

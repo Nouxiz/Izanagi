@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.9'; } catch (e) { return '4.7.9'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.10'; } catch (e) { return '4.7.10'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -1824,7 +1824,7 @@
 
   async function baixar(url, diagErro) {
     if (sessaoAbort.signal.aborted) return null;
-    if (!ehUrlPermitidaRede(url) || IGNORAR_URL_INSTITUCIONAL.test(url)) {
+    if (!ehUrlPermitidaRede(url) || IGNORAR_URL_INSTITUCIONAL.test(url) || (/BuscaProcesso\?/i.test(url) && /[?&]PassoBusca=/i.test(url) && !/[?&]Id_MovimentacaoArquivo=/i.test(url))) {
       if (diagErro) diagErro.motivo = 'bloqueada';
       return null;
     }
@@ -3342,7 +3342,7 @@
     const logRede = diagMain.log || [];
     const gqlLog = diagMain.gql || [];
 
-    const interativos = document.querySelectorAll('em.fa-file-pdf-o, i.fa-file-pdf-o, mat-icon, [role="button"], a[href="javascript:void(0)"], a[href="javascript://nop/"]').length;
+    const interativos = document.querySelectorAll('em.fa-file-pdf-o, i.fa-file-pdf-o, mat-icon, [role="button"], a[href="javascript:void(0)"], a[href="javascript://nop/"], #TabelaArquivos a[onclick], #TabelaArquivos img[onclick], #TabelaArquivos i[onclick], #TabelaArquivos span[onclick], #TabelaArquivos button, #TabelaArquivos input[type="image"], #TabelaArquivos i.fa').length;
     const totalCampos = P.TIPOS.reduce((acc, t) => acc + P.listar(repo, t).length, 0);
 
     const linhas = [
@@ -3561,35 +3561,51 @@
 
     linhas.push('Amostra de gatilhos/links relevantes no DOM (até 25):');
     let contLinks = 0;
+    const vistosDiag = new Set();
     const IGNORAR_NAV_DIAG = /^(?:in[ií]cio|pesquisar|limpar|voltar|fechar|imprimir|menu|acessibilidade|alto\s+contraste|ajuda|entrar|sair|fazer\s+nova\s+pesquisa|background\s+check\s+jur[ií]dico|como\s+fazer\s+sua\s+consulta|pular\s+para.*|ir\s+(?:direto\s+)?para.*|aumentar\s+fonte|diminuir\s+fonte|libras|intranet|ouvidoria)$/i;
     const EH_REDE_SOCIAL = /(?:facebook|instagram|twitter|youtube|linkedin|flickr|tiktok)\.com|^https?:\/\/x\.com\b/i;
     const raizesBusca = docs.concat(shadowRoots);
+    const registrarElDiag = (el, filtrarNav, prefixo) => {
+      if (contLinks >= 25 || !el || ehNosso(el) || vistosDiag.has(el)) return;
+      if (filtrarNav && el.closest && el.closest('header, nav, footer, [role="banner"], [role="navigation"], [role="contentinfo"], #menu, .menu, #sidebar, .sidebar, [id*="menuLateral" i], [class*="sidebar" i]')) return;
+      const hr = (el.getAttribute('href') || '').trim();
+      const oc = (el.getAttribute('onclick') || el.getAttribute('ng-click') || el.getAttribute('data-url') || '').trim();
+      const aria = (el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
+      const iconeEl = /^(?:I|EM|SVG|IMG|MAT-ICON)$/.test(el.tagName) ? el : el.querySelector('mat-icon, i, em, svg, img');
+      const iconeInfo = iconeEl
+        ? (iconeEl.tagName.toLowerCase() === 'mat-icon'
+            ? `mat-icon:${compactar(iconeEl.textContent)}`
+            : iconeEl.tagName.toLowerCase() === 'img'
+              ? `img:${(iconeEl.getAttribute('src') || '').split('/').pop().slice(0, 28)}`
+              : (iconeEl.getAttribute('class') || iconeEl.tagName.toLowerCase()).toString().slice(0, 35))
+        : '';
+      const tx = compactar(textoDe(el) || aria || el.getAttribute('value') || '').slice(0, 60);
+      if (!hr && !oc && !tx && !iconeInfo) return;
+      if (IGNORAR_NAV_DIAG.test(tx) || /legislacao|resolucao|rescnj/i.test(hr + ' ' + tx)) return;
+      if (filtrarNav && hr && (EH_REDE_SOCIAL.test(hr) || IGNORAR_URL_INSTITUCIONAL.test(hr))) return;
+      vistosDiag.add(el);
+      contLinks++;
+      const hrLimpo = (!hr || hr === '#') ? hr : (hr.startsWith('javascript:') ? hr.slice(0, 80) : redigir(hr));
+      const ocLimpo = oc.replace(/(ticket|token|senha|cpf|cnpj|CodigoVerificacao)=[^&'"\s)]*/gi, '$1=…').slice(0, 160);
+      const clsEl = (el.getAttribute('class') || '').toString().trim().slice(0, 35);
+      linhas.push(`  ${prefixo || ''}[${el.tagName.toLowerCase()}${iconeInfo ? ' (' + iconeInfo + ')' : (clsEl ? ' .' + clsEl : '')}] txt="${tx}"${aria && aria !== tx ? ' aria="' + aria.slice(0, 40) + '"' : ''} href="${hrLimpo}"${ocLimpo ? ' act="' + ocLimpo + '"' : ''}`);
+    };
+    // 1º passe: prioriza gatilhos dentro das tabelas de movimentações/arquivos (até 15 amostras)
+    for (const raiz of raizesBusca) {
+      if (!raiz || !raiz.querySelectorAll || contLinks >= 15) continue;
+      const elsTbl = raiz.querySelectorAll('#TabelaArquivos a, #TabelaArquivos button, #TabelaArquivos input[onclick], #TabelaArquivos input[type="image"], #TabelaArquivos img[onclick], #TabelaArquivos span[onclick], #TabelaArquivos i[onclick], #TabelaArquivos td[onclick], #TabelaArquivos tr[onclick], #TabelaArquivos i.fa, #mov1Grau a, #mov1Grau img[onclick], table.resultTable a, #tabelaTodasMovimentacoes a, #tabelaUltimasMovimentacoes a');
+      for (const el of elsTbl) {
+        if (contLinks >= 15) break;
+        registrarElDiag(el, false, '[tbl] ');
+      }
+    }
     const coletarLinksAmostra = (filtrarNav) => {
       for (const raiz of raizesBusca) {
         if (!raiz || !raiz.querySelectorAll) continue;
         const els = raiz.querySelectorAll('a[href], a[onclick], a[ng-click], button, [role="button"], input[onclick], [data-url]');
         for (const el of els) {
-          if (contLinks >= 25 || ehNosso(el)) continue;
-          if (filtrarNav && el.closest && el.closest('header, nav, footer, [role="banner"], [role="navigation"], [role="contentinfo"]')) continue;
-          const hr = (el.getAttribute('href') || '').trim();
-          const oc = (el.getAttribute('onclick') || el.getAttribute('ng-click') || el.getAttribute('data-url') || '').trim();
-          const aria = (el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
-          const iconeEl = el.querySelector('mat-icon, i, em, svg, img');
-          const iconeInfo = iconeEl
-            ? (iconeEl.tagName.toLowerCase() === 'mat-icon'
-                ? `mat-icon:${compactar(iconeEl.textContent)}`
-                : iconeEl.tagName.toLowerCase() === 'img'
-                  ? `img:${(iconeEl.getAttribute('src') || '').split('/').pop().slice(0, 28)}`
-                  : (iconeEl.getAttribute('class') || iconeEl.tagName.toLowerCase()).toString().slice(0, 35))
-            : '';
-          const tx = compactar(textoDe(el) || aria || el.getAttribute('value') || '').slice(0, 60);
-          if (!hr && !oc && !tx && !iconeInfo) continue;
-          if (IGNORAR_NAV_DIAG.test(tx) || /legislacao|resolucao|rescnj/i.test(hr + ' ' + tx)) continue;
-          if (filtrarNav && hr && EH_REDE_SOCIAL.test(hr)) continue;
-          contLinks++;
-          const hrLimpo = (!hr || hr === '#') ? hr : (hr.startsWith('javascript:') ? hr.slice(0, 80) : redigir(hr));
-          const ocLimpo = oc.replace(/(ticket|token|senha|cpf|cnpj|CodigoVerificacao)=[^&'"\s)]*/gi, '$1=…').slice(0, 160);
-          linhas.push(`  [${el.tagName.toLowerCase()}${iconeInfo ? ' (' + iconeInfo + ')' : ''}] txt="${tx}"${aria && aria !== tx ? ' aria="' + aria.slice(0, 40) + '"' : ''} href="${hrLimpo}"${ocLimpo ? ' act="' + ocLimpo + '"' : ''}`);
+          if (contLinks >= 25) break;
+          registrarElDiag(el, filtrarNav, '');
         }
       }
     };
@@ -3746,6 +3762,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.10', [
+        'Projudi TJGO (#TabelaArquivos): bloqueado definitivamente "Navegação de Arquivo" (BuscaProcesso?PassoBusca= em onclick ou href), corrigido o filtro de colspan que pulava linhas de movimentação na auto-expansão, e ampliado o detector interativo para ícones FontAwesome (fa-plus/fa-folder/fa-paperclip/fa-file/fa-chevron-down) e chamadas AJAX de MovimentacaoArquivo.',
+        'Diagnóstico aprimorado: prioriza gatilhos reais dentro das tabelas de movimentações (#TabelaArquivos/#mov1Grau) e filtra menus laterais/links institucionais na amostra.'
+      ]],
       ['4.7.9', [
         'TJMT (/consulta-retorno): isolada a leitura do detalhe aberto contra a lista de resultados no fundo ("Ver processo completo") — varrer(), MutationObserver e respostas de pesquisa não misturam mais dados de outros processos da busca; o painel usa exclusivamente o JSON individual ProcessosJudiciais/{cnj}/{id}.'
       ]],
