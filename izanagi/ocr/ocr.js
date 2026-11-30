@@ -1,5 +1,12 @@
-// Izanagi v4.7.1 — Motor OCR 100% local (Offscreen Document + PDF.js + Pré-processamento de imagem + Pool Tesseract WASM com auto-encerramento por ociosidade)
+// Izanagi v4.7.4 — Motor OCR 100% local (Offscreen Document + PDF.js + Pré-processamento de imagem + Pool Tesseract WASM com auto-encerramento por ociosidade)
 import * as pdfjsLib from '../pdf.min.mjs';
+
+// Em Chrome MV3 Offscreen Documents (sem superfície visível na tela), window.requestAnimationFrame pode ficar suspenso indefinidamente,
+// fazendo page.render() do PDF.js congelar por 20s até dar "Rendering cancelled". Redireciona rAF para setTimeout(0) apenas neste offscreen.
+if (typeof window !== 'undefined') {
+  window.requestAnimationFrame = (cb) => setTimeout(() => cb(typeof performance !== 'undefined' ? performance.now() : Date.now()), 0);
+  window.cancelAnimationFrame = (id) => clearTimeout(id);
+}
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('pdf.worker.min.mjs');
 
@@ -302,6 +309,7 @@ async function executarOcrPdf(msg) {
       data: bytes,
       isEvalSupported: false,
       isOffscreenCanvasSupported: false,
+      isImageDecoderSupported: false,
       disableFontFace: true,
       useSystemFonts: false,
       useWasm: false,
@@ -369,8 +377,8 @@ async function executarOcrPdf(msg) {
               renderTask.promise,
               new Promise((_, rej) => {
                 tRend = setTimeout(() => {
-                  try { renderTask.cancel(); } catch (e) {}
                   rej(new Error(`Timeout ao renderizar pág. ${p} (20s)`));
+                  try { renderTask.cancel(); } catch (e) {}
                 }, 20000);
               })
             ]);

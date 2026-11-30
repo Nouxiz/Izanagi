@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.3'; } catch (e) { return '4.7.3'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.4'; } catch (e) { return '4.7.4'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -3679,6 +3679,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.4', [
+        'Correção crítica no OCR local (MV3 Offscreen): corrigido travamento de 20s em "Renderizando pág. N…" ("Rendering cancelled") causado pelo window.requestAnimationFrame suspenso no Chrome Offscreen Document durante page.render() do PDF.js, além de desativar ImageDecoder no offscreen para decodificação estável de imagens escaneadas.'
+      ]],
       ['4.7.3', [
         'Vínculos na sessão em modo cirúrgico (nível extremo): removidos todos os vínculos fracos e heurísticas ruidosas (datas em comum, mesma vara/comarca, mesmos artigos, corréus sem prova do fato e citação unilateral solta). Agora só exibe quando há prova objetiva: apenso/origem confirmado nos autos, mesmo BO/IP específico com ano, citação mútua real com mesma parte, ou citação em classes complementares na mesma comarca.',
         'Filtro rigoroso de partes e OAB: bloqueia entes públicos (Justiça Pública, Ministério Público, Defensoria, Estado, INSS) no cruzamento de réus e exige OAB real idêntica para alertas de identidade.'
