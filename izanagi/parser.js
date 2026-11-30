@@ -134,8 +134,8 @@
   }
   function limparNome(raw) {
     if (!raw) return '';
-    // Corta na primeira quebra de linha, vírgula, ponto e vírgula, parênteses, barra ou "filho(a) de" (preservando sufixo "Filho")
-    let primeiraLinha = String(raw).split(/[\r\n,;|()/]+|\bfilh[oa](?:\s*\([oa]\))?\s+de\b/i)[0];
+    // Corta na primeira quebra de linha, vírgula, ponto e vírgula, parênteses, barra, rótulos de seção ou "filho(a) de" (preservando sufixo "Filho")
+    let primeiraLinha = String(raw).split(/[\r\n,;|()/]+|\bfilh[oa](?:\s*\([oa]\))?\s+de\b|\boutros\s+dados\b|\bdados\s+d[ao]s?\s+(?:partes?|processo)\b/i)[0];
     // Se houver " e " separando dois nomes completos (ex.: "MARIA DA SILVA e JOÃO DA SILVA"), mantém só o primeiro
     primeiraLinha = primeiraLinha.split(/\s+[eE]\s+(?:[dD][eE]\s+)?(?=[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿA-ZÀ-ÖØ-Þ]{2,}\s+[A-ZÀ-ÖØ-Þ])/)[0];
     const out = [];
@@ -187,6 +187,9 @@
     'gi'
   );
 
+  const RE_ROTULO_CAMPO_FIL = /^(?:advogad[oa](?:\s+d?[oa]?\s*\w+)?|oab|procurador(?:a)?|defensor(?:a)?|promotor(?:a)?|juiz(?:a)?|classe|assunto|vara|foro|comarca|processo|autor(?:a)?|r[eé]u|parte|v[ií]tima|cpf|cnpj|r\.?g\.?|endere[cç]o|telefone|tel\.?|celular|e-?mail|outros\s+dados|dados\s+d[ao]s?|observa[cç]|data\s+d[ae]|valor\s+da|natureza|mat[eé]ria|origem|seg\.?\s*justi[cç]a)\b|^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ\s]{1,28}\s*:/i;
+  const RE_PLACEHOLDER_FIL = /^(?:(?:pai|m[aã]e|genitor[a]?)\s+)?(?:n[aã]o\s+(?:declarad[oa]|informad[oa]|consta|identificad[oa])|desconhecid[oa]|ignorad[oa]|sem\s+informa[cç][aã]o|ausente|inexistente|em\s+branco|[-–—.]{2,})/i;
+
   function acharRotulados(texto, re, sep, permitirMinusculo, saida) {
     re.lastIndex = 0;
     let m;
@@ -202,6 +205,7 @@
       if (!s) continue;
       // Evita capturar "Mãe de fulano" quando o regex fraco ("Mãe") bate antes de "de" sem dois-pontos
       const aposSep = resto.slice(s[0].length);
+      if (/[:\-–=]/.test(s[0]) && /\r?\n/.test(s[0]) && RE_ROTULO_CAMPO_FIL.test(aposSep)) continue;
       if (!permitirMinusculo && /^(?:d[oa]s?|de)\b/i.test(aposSep)) continue;
       const nm = aposSep.match(permitirMinusculo ? NOME_INI_ANY : NOME_INI_CAP);
       if (!nm) continue;
@@ -254,9 +258,10 @@
     }
     const linhas = String(bloco).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     let l0 = linhas[0] || '';
+    if (!l0 || RE_ROTULO_CAMPO_FIL.test(l0)) return [];
     let uniu = false;
     // Se a primeira linha quebrou no meio de um nome (termina com preposição), une com a segunda linha
-    if (linhas.length >= 2 && /\b(?:d[aeo]s?|di|e)$/i.test(normalizar(l0))) {
+    if (linhas.length >= 2 && !RE_ROTULO_CAMPO_FIL.test(linhas[1]) && /\b(?:d[aeo]s?|di|e)$/i.test(normalizar(l0))) {
       l0 = l0 + ' ' + linhas[1];
       uniu = true;
     }
@@ -267,10 +272,12 @@
       const p = l0Limpa.split(/\s*[\/|–]\s*|\s+-\s+/);
       if (p.length >= 2) return [p[0].trim(), p[1].trim()];
     }
-    if (!uniu && linhas.length >= 2) {
+    if (!uniu && linhas.length >= 2 && !RE_ROTULO_CAMPO_FIL.test(linhas[1])) {
       const n1 = limparNome(linhas[0]);
       const n2 = limparNome(linhas[1]);
       if (n1 && n2) return [linhas[0], linhas[1]];
+      // Ex.: TJDFT "Filiação : PAI NAO DECLARADO \n MARIA DA SILVA" — preserva o nome da mãe na 2ª linha!
+      if (!n1 && n2 && RE_PLACEHOLDER_FIL.test(linhas[0])) return ['', linhas[1]];
     }
     return [l0Limpa];
   }

@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.5'; } catch (e) { return '4.7.5'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.6'; } catch (e) { return '4.7.6'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -3729,6 +3729,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.6', [
+        'Filiação na capa (TJDFT e demais tribunais): quando a 1ª linha de "Filiação:" traz "PAI NAO DECLARADO" / "DESCONHECIDO" e a 2ª linha traz o nome da mãe, a mãe agora é extraída corretamente; e quando "Filiação:" vier em branco seguida de "Advogado Reu : UF000000 - NOME", o advogado nunca mais vaza para "Nome do Pai" nem cola "Outros Dados das Partes".'
+      ]],
       ['4.7.5', [
         'Velvet 3.1 integrado: escopo exclusivo do processo atual nos anexos (filtra reincidência, maus antecedentes, FAC e outros processos citados para bloco próprio fora do rascunho), peso de confiança do motivo (sentença > denúncia > decisão > assunto da capa), leitura do assunto e vara/foro da capa, concordância "pelo/pela" e rascunho limpo sem "[data]".',
         'Correção da mistura de dados entre processos no Jusbrasil/Juspro SPA: __NEXT_DATA__ SSR só é lido na rota inicial (nunca reutiliza PDFs do processo anterior), POPUP_URL e fila de cartinhas validam a rota SPA de origem, verificarProcesso() roda sincronamente antes de NET/DOM e varredura aguarda o React montar o processo novo.'
