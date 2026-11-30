@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.4'; } catch (e) { return '4.7.4'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.5'; } catch (e) { return '4.7.5'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -173,6 +173,7 @@
   let ultimaRotaSpa = '';
   let tituloAntesReset = '';
   let varrerSpaTimer = null;
+  let ultimoResetSpaTs = 0;
   let diagEmAndamento = false;
   let fecharGameRef = null;
   let toggleGameRef = null;
@@ -556,10 +557,31 @@
     try {
       const ehDoc = tipo === 'pdf' || tipo === 'anexo' || tipo === 'net' || (tipo === 'mov' && texto.length >= 120);
       const optsEsc = { processo, data: d && d.data, ehCapa: tipo === 'tela', rotulo: (fonte && fonte.rotulo) || '' };
-      const r = ehDoc
-        ? E.analisar(texto, optsEsc)
-        : { motivo: null, artigos: [], decisoes: [], juizos: [], juizo: null, apensos: E.analisarApensos(texto, processo, optsEsc), alertas: [] };
-      if (!r.motivo && !r.decisoes.length && !r.apensos.length && !r.juizo) return;
+      let r;
+      if (ehDoc) r = E.analisar(texto, optsEsc);
+      else {
+        r = { motivo: null, artigos: [], decisoes: [], juizos: [], juizo: null, apensos: E.analisarApensos(texto, processo, optsEsc), alertas: [], peso: 0, tipoDoc: 'capa' };
+        // Assunto da capa do TJ vira motivo (regra do Velvet); assunto que é só categoria fica de fora
+        if (tipo === 'tela' && processo && !ehPaginaDeLista() && typeof E.assuntoDaCapa === 'function') {
+          // e-SAJ: #assuntoProcesso; PJe/eproc/Projudi: rótulo "Assunto" no texto da capa
+          const elAss = document.getElementById('assuntoProcesso');
+          const assDom = elAss && (elAss.innerText || elAss.textContent || '').replace(/\s+/g, ' ').trim();
+          const ma = E.motivoDoAssunto(assDom || E.assuntoDaCapa(texto));
+          if (ma.motivo) { r.motivo = ma.motivo; r.peso = 2; r.tipoDoc = 'assunto'; if (ma.aproximado) r.alertas.push(`Motivo tirado do assunto "${ma.assunto}" sem o qualificador: confira nos anexos.`); }
+          else if (ma.categoria) r.alertas.push(`Assunto da capa é só categoria ("${ma.assunto}"): o motivo vem dos artigos dos anexos.`);
+          else if (ma.assunto) r.alertas.push(`Assunto da capa ("${ma.assunto}") não está na planilha de crimes: confira o motivo.`);
+          // e-SAJ: vara e foro da capa são a fonte mais segura do juízo
+          const tx = (id) => { const el = document.getElementById(id); return el ? (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() : ''; };
+          const vara = tx('varaProcesso'), foro = tx('foroProcesso');
+          if (vara) {
+            const cid = foro.replace(/^Foro\s+(?:Regional\s+(?:[IVXL]+\s*-\s*)?|Central\s+(?:Criminal\s+)?(?:-\s*)?|Distrital\s+(?:de\s+)?|de\s+)?/i, '').replace(/^(?:de|do|da)\s+/i, '').trim();
+            const vNome = vara.replace(/^(\d+)\s*[ªºa°]\s*/i, (x, n) => `${parseInt(n, 10)}ª `).replace(/\s+-\s+.*$/, '');
+            r.juizo = cid && !new RegExp('\\b' + cid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(vNome) ? `${vNome} de ${cid}` : vNome;
+            r.juizoCapa = true;
+          }
+        }
+      }
+      if (!r.motivo && !r.decisoes.length && !r.apensos.length && !r.juizo && !(r.outrosProcessos && r.outrosProcessos.length) && !r.alertas.length) return;
       const chave = (fonte.cdDoc || fonte.pdfUrl || fonte.url || fonte.rotulo || tipo) + '|' + P.hashTexto(texto);
       escDocs.set(chave, { fonte, r, data: (d && d.data) || r.data || '' });
       escVer++;
@@ -804,6 +826,7 @@
 
   function resetar() {
     sessaoId++;
+    ultimoResetSpaTs = Date.now();
     if (ocrReqsAtivos.size) {
       for (const reqId of ocrReqsAtivos.keys()) {
         try { chrome.runtime.sendMessage({ acao: 'OCR_CANCELAR', reqId }).catch(() => {}); } catch (e) {}
@@ -1123,15 +1146,16 @@
   function chaveRotaSpa(u) {
     try {
       const x = new URL(u, location.href);
-      // Agrupa sub-abas do mesmo processo (/org/.../processos/<id>/documentos vs /movimentacoes)
-      const mProc = /^((?:\/[^/?#]+){0,3}\/processos?\/[^/?#]+(?:\/[a-z]{2}\/[^/?#]+)?)/i.exec(x.pathname);
+      // Agrupa sub-abas do mesmo processo (/org/.../processos/<id>/documentos ou /lawsuits/<id>/...)
+      const mProc = /^((?:\/[^/?#]+){0,4}\/(?:processos?|lawsuits?)\/[^/?#]+(?:\/[a-z]{2}\/[^/?#]+)?)/i.exec(x.pathname);
       if (mProc) return x.origin + mProc[1].replace(/\/(?:documentos|movimentacoes|anexos|partes|detalhes|resumo)$/i, '').toLowerCase();
       // Inclui hash route normalizado para SPAs baseadas em hash (TSE, TRF2, TJPA, TJRJ)
       const hashRota = x.hash && /^#\//.test(x.hash) ? x.hash.split('?')[0].toLowerCase() : '';
       return x.origin + x.pathname.toLowerCase() + hashRota;
     } catch (e) { return ''; }
   }
-  ultimaRotaSpa = chaveRotaSpa(location.href);
+  const rotaInicialSsr = chaveRotaSpa(location.href);
+  ultimaRotaSpa = rotaInicialSsr;
 
   function agendarVarrerSpa(delayMs) {
     clearTimeout(varrerSpaTimer);
@@ -1195,7 +1219,7 @@
       return;
     }
     // Em SPAs como Jusbrasil/Juspro, a URL pode mudar para outro processo antes do título atualizar (ignora troca só de ?query/#hash/sub-aba)
-    if (mudouRotaSpa && (/\/processos?\/|\/detalhe/i.test(urlAtual) || /\bjuspro\./i.test(location.hostname))) {
+    if (mudouRotaSpa && (/\/(?:processos?|lawsuits?|detalhe)\//i.test(urlAtual) || /\bjuspro\./i.test(location.hostname))) {
       const pUrl = P.acharProcesso(safeDecode(urlAtual));
       const mesmoProcessoNaUrl = !!(processo && ((pUrl && pUrl === processo) || (!pUrl && safeDecode(urlAtual).includes(processo))));
       if (!mesmoProcessoNaUrl) {
@@ -2225,14 +2249,16 @@
         mapa.set(l.url, l);
       });
 
-      // Captura URLs assinadas (GCS/S3) embutidas no JSON SSR do Next.js (__NEXT_DATA__) no Jusbrasil/Juspro (parseado 1x por rota/tamanho)
-      if (adapterAtivo && (adapterAtivo.id === 'jusbrasil' || adapterAtivo.id === 'juspro')) {
+      // Captura URLs assinadas (GCS/S3) embutidas no JSON SSR do Next.js (__NEXT_DATA__) APENAS na rota inicial (Next.js não atualiza __NEXT_DATA__ em navegações SPA!)
+      if (adapterAtivo && (adapterAtivo.id === 'jusbrasil' || adapterAtivo.id === 'juspro') && chaveRotaSpa(locItem.href) === rotaInicialSsr) {
         const nextData = docItem.getElementById('__NEXT_DATA__');
         if (nextData && nextData.textContent) {
           const sigNext = locItem.pathname + '|' + nextData.textContent.length;
           if (nextData.__izanagiSig !== sigNext) {
             nextData.__izanagiSig = sigNext;
-            nextData.__izanagiUrls = extrairUrlsPdfDeJson(nextData.textContent);
+            const cnjsSsr = contarCnjsValidosUnicos(nextData.textContent);
+            const ssrDoOutroProc = !!(processo && cnjsSsr.size > 0 && !cnjsSsr.has(processo));
+            nextData.__izanagiUrls = ssrDoOutroProc ? [] : extrairUrlsPdfDeJson(nextData.textContent);
           }
           for (const uSsr of nextData.__izanagiUrls || []) {
             if (!mapa.has(uSsr)) {
@@ -2328,6 +2354,7 @@
 
   function varrer(forcar) {
     if (!document.body) return;
+    if (IS_TOP && !forcar) verificarProcesso();
     if (forcar) {
       // Aborta downloads pendentes da varredura anterior e permite retentar anexos, preservando PDFs já lidos via OCR
       sessaoId++;
@@ -2390,6 +2417,14 @@
       }
     });
     const textoTela = blocosOcultos.length ? t + '\n' + blocosOcultos.join('\n') : t;
+    // Em SPAs (Jusbrasil/Juspro), se a URL já mudou para o Processo B mas o React ainda exibe o DOM antigo do Processo A, aguarda o React montar B!
+    if (IS_TOP && !forcar && processoUrl && adapterAtivo && (adapterAtivo.id === 'jusbrasil' || adapterAtivo.id === 'juspro')) {
+      const cnjNoDom = P.acharProcesso(textoTela.slice(0, 8000));
+      if (cnjNoDom && cnjNoDom !== processoUrl && !textoTela.includes(processoUrl)) {
+        agendarVarrerSpa(400);
+        return;
+      }
+    }
     if (textoTela.length > 20) entregar(textoTela, 'tela', { rotulo: 'Capa / Tela do processo' });
     coletarMovimentacoes();
     lerAnexosDaPagina(forcar ? Infinity : (opts.autoAnexos && !EH_TRABALHISTA ? MAX_AUTO : 0), !!forcar);
@@ -2545,6 +2580,14 @@
         return;
       }
       if (d.tipo === 'POPUP_URL' && ev.source === window && typeof d.url === 'string') {
+        if (IS_TOP) verificarProcesso();
+        if (d.reqHref) {
+          try {
+            const rPopReq = chaveRotaSpa(d.reqHref);
+            const rPopAtual = chaveRotaSpa(location.href);
+            if (rPopReq && rPopAtual && rPopReq !== rPopAtual) return;
+          } catch (e) {}
+        }
         if (IS_TOP && ehPaginaDeLista()) return;
         let uOk = false;
         try {
@@ -2568,6 +2611,7 @@
         return;
       }
       if (d.tipo === 'NET' && ev.source === window) {
+        if (IS_TOP) verificarProcesso();
         // Descarta respostas de rede iniciadas em OUTRA rota SPA (mas aceita troca de sub-aba do mesmo processo!)
         if (d.reqHref) {
           try {
@@ -2726,6 +2770,11 @@
           if (ehOpIgnorada) return;
           if (ehCatalogoAnexos) indexarCatalogoAnexosJson(d.texto);
 
+          // Anti-contaminação: em Jusbrasil/Juspro, ignora SignedUrl residual de clique anterior logo após troca de processo na SPA
+          if (ehJbOuJp && ehSoSignedUrl && ultimoResetSpaTs && (Date.now() - ultimoResetSpaTs < 550)) {
+            const jbCtxRecente = document.__izanagiJbDocAtual;
+            if (!jbCtxRecente || !jbCtxRecente.ts || jbCtxRecente.ts < ultimoResetSpaTs) return;
+          }
           // Anti-contaminação: em Jusbrasil/Juspro, ignora payloads de listagem (>=3 CNJs sem o processo atual) ou de outro processo
           if (ehJbOuJp && !ehSoSignedUrl && !ehCatalogoAnexos) {
             const cnjsJson = contarCnjsValidosUnicos(d.texto);
@@ -2920,6 +2969,7 @@
 
   function processarNovos() {
     obsTimer = null;
+    if (IS_TOP) verificarProcesso();
     if (IS_TOP && (ehPaginaDeLista() || ehWrapperIframeTribunal())) { novosNos.clear(); return; }
     // Enquanto a paginação automática do TJSP está clicando em "Mais", aguarda o lote final para não travar o DOM
     if (document.__izanagiPaginando || document.__izanagiOcupado) {
@@ -3679,6 +3729,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.5', [
+        'Velvet 3.1 integrado: escopo exclusivo do processo atual nos anexos (filtra reincidência, maus antecedentes, FAC e outros processos citados para bloco próprio fora do rascunho), peso de confiança do motivo (sentença > denúncia > decisão > assunto da capa), leitura do assunto e vara/foro da capa, concordância "pelo/pela" e rascunho limpo sem "[data]".',
+        'Correção da mistura de dados entre processos no Jusbrasil/Juspro SPA: __NEXT_DATA__ SSR só é lido na rota inicial (nunca reutiliza PDFs do processo anterior), POPUP_URL e fila de cartinhas validam a rota SPA de origem, verificarProcesso() roda sincronamente antes de NET/DOM e varredura aguarda o React montar o processo novo.'
+      ]],
       ['4.7.4', [
         'Correção crítica no OCR local (MV3 Offscreen): corrigido travamento de 20s em "Renderizando pág. N…" ("Rendering cancelled") causado pelo window.requestAnimationFrame suspenso no Chrome Offscreen Document durante page.render() do PDF.js, além de desativar ImageDecoder no offscreen para decodificação estável de imagens escaneadas.'
       ]],
@@ -4092,11 +4146,28 @@
     };
     const docs = [...escDocs.values()].sort((a, b) => normDataOrd(b.data).localeCompare(normDataOrd(a.data)));
     const motivos = new Map(), decisoes = [], juizos = new Map(), apensos = new Map(), alertas = new Set(), artigos = new Map();
+    const pesoMotivo = new Map(), outros = new Map();
+    let juizoCapa = null;
     for (const { fonte, r } of docs) {
-      if (r.motivo) { if (!motivos.has(r.motivo)) motivos.set(r.motivo, []); addFonteUnica(motivos.get(r.motivo), fonte); }
+      if (r.motivo) {
+        if (!motivos.has(r.motivo)) motivos.set(r.motivo, []);
+        addFonteUnica(motivos.get(r.motivo), fonte);
+        // sentença/acórdão > denúncia > decisão > assunto da capa > outros documentos
+        const pm = pesoMotivo.get(r.motivo) || { max: 0, soma: 0, tipo: '' };
+        const pz = r.peso || 1;
+        if (pz > pm.max) { pm.max = pz; pm.tipo = r.tipoDoc || ''; }
+        pm.soma += pz;
+        pesoMotivo.set(r.motivo, pm);
+      }
+      for (const o of r.outrosProcessos || []) {
+        const k = o.numero || '(sem número)';
+        if (!outros.has(k)) outros.set(k, { numero: o.numero, crimes: [], fontes: [] });
+        for (const cr of o.crimes) if (!outros.get(k).crimes.includes(cr)) outros.get(k).crimes.push(cr);
+        addFonteUnica(outros.get(k).fontes, fonte);
+      }
       for (const a of r.artigos || []) { if (!artigos.has(a.rotulo)) artigos.set(a.rotulo, { a, fontes: [] }); addFonteUnica(artigos.get(a.rotulo).fontes, fonte); }
       for (const dc of r.decisoes) decisoes.push({ dc, fonte });
-      if (r.juizo) { if (!juizos.has(r.juizo)) juizos.set(r.juizo, []); addFonteUnica(juizos.get(r.juizo), fonte); }
+      if (r.juizo) { if (!juizos.has(r.juizo)) juizos.set(r.juizo, []); addFonteUnica(juizos.get(r.juizo), fonte); if (r.juizoCapa) juizoCapa = r.juizo; }
       const pesoTipoAp = { apenso: 6, origem: 6, precatória: 5, execução: 5, incidente: 4, desmembrado: 4, 'inquérito/TC': 3, relacionado: 1 };
       for (const ap of r.apensos) {
         if (!apensos.has(ap.numero)) {
@@ -4130,11 +4201,17 @@
     if (!decisoesLimpas.some((x) => /\[data\]/.test(x.dc.texto))) {
       alertas.delete('Data da decisão não encontrada no documento: complete [data].');
     }
-    return { motivos, decisoes: decisoesLimpas, juizos, apensos, alertas, artigos, leve: docs.some((x) => x.r.naturezaLeve) };
+    // motivos em ordem de confiança (o primeiro vai pro rascunho)
+    const motivosOrd = new Map([...motivos.entries()].sort((a, b) => {
+      const pa = pesoMotivo.get(a[0]) || { max: 0, soma: 0 }, pb = pesoMotivo.get(b[0]) || { max: 0, soma: 0 };
+      return (pb.max - pa.max) || (pb.soma - pa.soma) || (b[1].length - a[1].length);
+    }));
+    return { motivos: motivosOrd, pesoMotivo, outros, juizoCapa, decisoes: decisoesLimpas, juizos, apensos, alertas, artigos, leve: docs.some((x) => x.r.naturezaLeve) };
   }
   function rascunhoEscrivao(c) {
-    const motivo = [...c.motivos.entries()].sort((a, b) => b[1].length - a[1].length)[0];
-    const juizo = [...c.juizos.entries()].sort((a, b) => b[1].length - a[1].length)[0];
+    const motivo = [...c.motivos.entries()][0];   // já vem ordenado por confiança (sentença > denúncia > assunto)
+    // juízo: o da capa do processo vale mais; senão, o mais citado nos anexos
+    const juizo = c.juizoCapa && c.juizos.has(c.juizoCapa) ? [c.juizoCapa, c.juizos.get(c.juizoCapa)] : [...c.juizos.entries()].sort((a, b) => b[1].length - a[1].length)[0];
     const uf = (processo && E.ufDoCnj(processo)) || '[UF]';
     const num = processo ? E.cnjCurto(processo) : '[nº]';
     const ref = c.leve ? ' (ref. termo circunstanciado S/Nº - crime de natureza leve)' : '';
@@ -4151,7 +4228,12 @@
         sit = dt ? cond.dc.texto.replace(/\.$/, '') + `, com posterior extinção da punibilidade em ${dt}.` : prim.dc.texto;
       } else sit = prim.dc.texto;
     } else { const sus = c.decisoes.find((x) => x.dc.tipo === 'suspensão'); if (sus) sit = sus.dc.texto; }
-    return `Consta processo ${num}${ref} pela ${juizo ? juizo[0] : '[vara]'}, ${uf}, por ${motivo ? motivo[0] : 'não constando motivo'}.` +
+    // situação sem data é escrita mesmo assim, sem o "[data]" (regra do Velvet para TJ)
+    if (sit) sit = sit.replace(/,? em \[data\](?=[.,])/g, '').replace(/\s+\./g, '.');
+    const orgao = juizo ? juizo[0] : '[vara]';
+    const artigo = juizo && typeof E.artigoPor === 'function' ? E.artigoPor(orgao) : 'pela';
+    if (!motivo && !sit) return `Consta processo ${num}${ref} ${artigo} ${orgao}, ${uf}, não constando motivo e situação atual.`;
+    return `Consta processo ${num}${ref} ${artigo} ${orgao}, ${uf}, por ${motivo ? motivo[0] : 'não constando motivo'}.` +
       (sit ? ' ' + sit : ' Não consta situação atual.');
   }
   function botoesPuloCNJ(cnj, urlSalva) {
@@ -4348,7 +4430,7 @@
   function renderEscrivao() {
     const c = consolidarEscrivao();
     const caixas = [];
-    const vazio = !c.motivos.size && !c.decisoes.length && !c.juizos.size;
+    const vazio = !c.motivos.size && !c.decisoes.length && !c.juizos.size && !(c.outros && c.outros.size) && !c.alertas.size;
     if (ui.urlBannerVelvetLimo) {
       // Reaproveita o mesmo elemento <img> para não piscar o banner quando novos PDFs chegam em segundo plano
       if (!ui.velvetBannerEl) {
@@ -4369,7 +4451,15 @@
     if (vazio) corpo.push(h('div', { class: 'jr-muted' }, 'Nenhum motivo, decisão ou juízo lido nos anexos ainda.'));
     else {
       corpo.push(h('div', { class: 'izanagi-esc-sub' }, 'Motivo'));
-      if (c.motivos.size) for (const [m, f] of c.motivos) corpo.push(linhaCopiavel(m, 'Motivo', f));
+      const rotTipo = { 'sentença': 'pela sentença', 'denúncia': 'pela denúncia', 'decisão': 'por decisão', assunto: 'pelo assunto da capa', documento: 'pelos artigos do anexo' };
+      if (c.motivos.size) {
+        let prim = true;
+        for (const [m, f] of c.motivos) {
+          const pm = c.pesoMotivo.get(m);
+          corpo.push(linhaCopiavel(m, 'Motivo', f, h('span', { class: 'izanagi-badge ' + (prim ? 'badge-ok' : 'badge-fraco'), style: 'margin-left:6px;font-size:9px' }, (prim ? '✅ no rascunho · ' : '') + (rotTipo[pm && pm.tipo] || 'anexo'))));
+          prim = false;
+        }
+      }
       else corpo.push(h('div', { class: 'jr-muted' }, 'não constando motivo'));
       if (c.artigos.size) corpo.push(h('details', { class: 'izanagi-esc-det' }, h('summary', null, `Artigos lidos (${c.artigos.size})`),
         [...c.artigos.values()].map(({ a, fontes }) => h('div', { class: 'jr-item-wrap' },
@@ -4382,6 +4472,13 @@
       if (c.juizos.size) {
         corpo.push(h('div', { class: 'izanagi-esc-sub' }, 'Vara / Juizado'));
         for (const [j, f] of c.juizos) corpo.push(linhaCopiavel(j, 'Vara', f));
+      }
+      if (c.outros && c.outros.size) {
+        corpo.push(h('details', { class: 'izanagi-esc-det' },
+          h('summary', null, `Outros processos citados nos anexos (${c.outros.size}) — fora do rascunho`),
+          [...c.outros.values()].map((o) => h('div', { class: 'jr-item-wrap' },
+            h('div', { class: 'jr-item' }, h('span', null, o.numero ? h('b', { class: 'mono' }, o.numero) : h('b', null, 'sem número'), ' → ' + o.crimes.join('; '), o.numero ? botoesPuloCNJ(o.numero) : null)),
+            h('div', { class: 'jr-sources' }, o.fontes.map(chipFonte))))));
       }
       if (c.alertas.size) corpo.push(h('div', { class: 'izanagi-esc-alertas' }, [...c.alertas].map((a) => h('div', null, '⚠️ ' + a))));
     }

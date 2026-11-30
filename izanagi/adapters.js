@@ -1368,6 +1368,16 @@
           const pathsPreviewNotificados = new Set();
           let containerLista = filaInicial.length ? acharContainerScrollLista(filaInicial[0]) : null;
           const tgtOrigin = originSeguro(win);
+          const rotaInicioJb = win.location.href;
+          const basePathJb = (h) => {
+            try {
+              const p = new URL(h).pathname.toLowerCase();
+              const m = /^((?:\/[^/?#]+){0,4}\/(?:processos?|lawsuits?)\/[^/?#]+)/i.exec(p);
+              return m ? m[1] : p;
+            } catch (e) { return ''; }
+          };
+          const rotaBaseJb = basePathJb(rotaInicioJb);
+          const mesmaRotaJb = () => !rotaBaseJb || basePathJb(win.location.href) === rotaBaseJb;
           try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: true }, tgtOrigin); } catch (e) {}
 
           const encerrarJbPdfs = () => {
@@ -1387,6 +1397,7 @@
 
           const abrirProximoCard = () => {
             try {
+              if (!mesmaRotaJb()) { encerrarJbPdfs(); return; }
               const fila = docVivo(doc, gen) ? acharCardsDocs() : [];
               if (fila.length && (!containerLista || !containerLista.isConnected)) {
                 containerLista = acharContainerScrollLista(fila[0]);
@@ -1500,7 +1511,7 @@
               const maxTentPrev = ehCardCerto ? 14 : 4;
               const aguardarPreview = () => {
                 try {
-                  if (!docVivo(doc, gen)) { abrirProximoCard(); return; }
+                  if (!docVivo(doc, gen) || !mesmaRotaJb()) { encerrarJbPdfs(); return; }
                   if (doc.__izanagiJbDocAtual && doc.__izanagiJbDocAtual.urlRecebida) {
                     setTimeout(abrirProximoCard, 60);
                     return;
@@ -1509,7 +1520,7 @@
                   const prevAgora = lerUrlPreviewAtual();
                   if (prevAgora.url && ehUrlHttp(prevAgora.url) && prevAgora.path && prevAgora.path !== prevAntes.path) {
                     pathsPreviewNotificados.add(prevAgora.path);
-                    try { win.postMessage({ __izanagi: true, tipo: 'POPUP_URL', url: prevAgora.url }, tgtOrigin); } catch (e) {}
+                    try { win.postMessage({ __izanagi: true, tipo: 'POPUP_URL', url: prevAgora.url, reqHref: rotaInicioJb }, tgtOrigin); } catch (e) {}
                     setTimeout(abrirProximoCard, 70);
                     return;
                   }
@@ -1519,7 +1530,7 @@
                     // Caso o 1º card da lista já estivesse pré-carregado no painel de preview antes do clique
                     if (idx === 1 && !prevAntesJaNotificado && prevAgora.url && ehUrlHttp(prevAgora.url) && prevAgora.path) {
                       pathsPreviewNotificados.add(prevAgora.path);
-                      try { win.postMessage({ __izanagi: true, tipo: 'POPUP_URL', url: prevAgora.url }, tgtOrigin); } catch (e) {}
+                      try { win.postMessage({ __izanagi: true, tipo: 'POPUP_URL', url: prevAgora.url, reqHref: rotaInicioJb }, tgtOrigin); } catch (e) {}
                     }
                     setTimeout(abrirProximoCard, ehCardCerto ? 70 : 50);
                   }

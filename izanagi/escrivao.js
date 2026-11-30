@@ -166,6 +166,8 @@ function descrever(refs, alertas) {
   if (partes.length === 1) return partes[0];
   return partes.slice(0, -1).join(", ") + " e " + partes[partes.length - 1];
 }
+const artigoPor = (orgao) => { const w = orgao.split(" "), p = /^(\d+[ºª°]|[IVX]{1,4})$/.test(w[0]) ? w[1] : w[0]; /* "I Plantão" -> olha "Plantão" */ if (/^(?:[A-ZÀ-Ú][a-zà-ú]+\s+){1,3}Batalh[ãa]o\b/.test(String(orgao).trim()) && /^(Primeiro|Segundo|Terceiro|Quarto|Quinto|Sexto|Sétimo|Oitavo|Nono|Décimo|Vigésimo|Trigésimo|Quadragésimo|Quinquagésimo)/.test(String(orgao).trim())) return "pelo";
+  return ["Posto", "Anexo", "Juizado", "Batalhão", "Foro", "Juízo", "Departamento", "Comando", "Distrito", "Pelotão", "Grupamento", "Núcleo", "Plantão", "Tribunal", "Centro", "Fórum"].includes(p) ? "pelo" : "pela"; };
 const UF_TR = { "01":"AC","02":"AL","03":"AP","04":"AM","05":"BA","06":"CE","07":"DF","08":"ES","09":"GO","10":"MA","11":"MT","12":"MS","13":"MG","14":"PA","15":"PB","16":"PR","17":"PE","18":"PI","19":"RJ","20":"RN","21":"RS","22":"RO","23":"RR","24":"SC","25":"SE","26":"SP","27":"TO" };
 function antesMesmaFrase(str, idx, jan) {
   const trecho = str.slice(Math.max(0, idx - (jan || 65)), idx);
@@ -879,19 +881,236 @@ function validarCNJLocal(d) {
 function ufDoCnj(cnj) { const m = String(cnj).match(/\d{7}-\d{2}\.\d{4}\.(\d)\.(\d{2})/); return m && m[1] === "8" ? UF_TR[m[2]] || null : null; }
 function cnjCurto(cnj) { const m = String(cnj).match(/^(\d{7})-(\d{2})\.(\d{4})/); return m ? `${m[1]}-${m[2]}/${m[3]}` : cnj; }
 
-function analisar(texto, opts) {
+// ---------- escopo: só o que é do processo atual (v3.1) ----------
+// Anexos de TJ/JusPro citam outros processos (reincidência, maus antecedentes, "responde a outra ação penal",
+// certidões e relatórios com vários processos). Esses trechos não podem virar motivo, situação ou vara do processo atual.
+const RE_GATILHO_OUTRO = /\bREINCIDEN|MAUS\s+ANTECEDENTES|ANTECEDENTES\s+(?:CRIMINAIS|CRIMINAL)|\bOSTENTA\b|CONDENAC(?:AO|OES)\s+(?:ANTERIOR|DEFINITIVA|TRANSITADA|PRETERITA)|JA\s+(?:FOI|FORA|HAVIA\s+SIDO)\s+CONDENAD|OUTR[OA]S?\s+(?:PROCESSOS?|ACAO|ACOES|FEITOS?|INQUERITOS?|EXECUC|CONDENAC|DELITOS?|CRIMES?)|RESPONDE[MR]?\s+(?:(?:TAMBEM|AINDA)\s+)?(?:A|AO|AOS|POR)\s+(?:OUTR|PROCESSO|ACAO|ACOES|INQUERITO|EXECUC|DIVERSOS|VARIOS)|FOLHA\s+(?:DE\s+ANTECEDENTES|CORRIDA)|CERTIDAO\s+DE\s+ANTECEDENTES|\bFAC\b|EXECUCAO\s+(?:PENAL|CRIMINAL)\s+N|EM\s+CUMPRIMENTO\s+DE\s+PENA|EGRESSO|PRESO\s+POR\s+OUTRO/;
+// frase com decisão/imputação deste processo não é apagada só por citar antecedentes ("condeno o réu, reincidente, ...")
+const RE_DESTE_PROCESSO = /\b(?:CONDENO|ABSOLVO|JULGO\s+(?:PROCEDENTE|IMPROCEDENTE|EXTINTA|EXTINTO)|DECLARO\s+EXTINTA|DETERMINO\s+O\s+ARQUIVAMENTO|HOMOLOGO|RECEBO\s+A\s+DENUNCIA|PRONUNCIO|COMO\s+INCURS|DENUNCIAD[OA]\s+COMO|OFERECE\s+DENUNCIA)\b/;
+const RE_NEGA_OUTRO = /\b(?:NAO|NEM|SEM)\s+(?:(?:E|SER|HA|POSSUI|OSTENTA|REGISTRA|CONSTA[M]?|TEM|EXISTE[M]?)\s+)?(?:REINCIDEN|MAUS\s+ANTECEDENTES|ANTECEDENTES|OUTR[OA]S?\s+PROCESS|CONDENAC)|PRIMARI[OA]\b|BONS\s+ANTECEDENTES/;
+function numerosNoTexto(t) {
+  const out = [];
+  const re1 = new RegExp(RE_CNJ.source, "g");
+  let m;
+  while ((m = re1.exec(t))) { const d = digitosCNJ(m); if (validarCNJLocal(d)) out.push({ i: m.index, f: m.index + m[0].length, d }); }
+  const re2 = new RegExp(RE_SAJ_ANTIGO.source, "g");
+  while ((m = re2.exec(t))) { if (!out.some((x) => m.index >= x.i && m.index < x.f)) out.push({ i: m.index, f: m.index + m[0].length, d: m[1].replace(/\D/g, ""), antigo: true }); }
+  return out.sort((a, b) => a.i - b.i);
+}
+function mesmoNumero(d, prin) {
+  if (!prin || !d) return false;
+  if (d === prin) return true;
+  if (d.length === 20 && prin.length === 20) return false;
+  // número antigo do e-SAJ x CNJ: compara o sequencial + ano
+  const seq = prin.slice(0, 7).replace(/^0+/, ""), ano = prin.slice(9, 13), ano2 = ano.slice(2);
+  return !!seq && d.includes(seq) && (d.includes(ano) || d.includes(ano2));
+}
+// Frases do texto (PDF sem pontuação vira janelas de até ~600 caracteres)
+function frases(t) {
+  const out = [];
+  const re = /(?<!\b(?:FLS?|fls?|N|n|Nº|nº|ART|art|Art|ARTS|arts|INC|inc|PAR|par|DR|Dr|DRA|Dra|SR|Sr|SRA|Sra|EXA|Exa|V|v|P|p|C|c|PROC|Proc|proc))[.;!?](?=\s+[A-ZÀ-Ú"“(\-•])|\n\s*\n/g;
+  let ini = 0, m;
+  const push = (a, b) => {
+    for (let x = a; x < b; x += 600) out.push([x, Math.min(b, x + 600)]);
+  };
+  while ((m = re.exec(t))) { push(ini, m.index + 1); ini = m.index + 1; }
+  if (ini < t.length) push(ini, t.length);
+  return out;
+}
+const RE_CABECALHO_ANTEC_LINHA = new RegExp("(?:^|\\n)[^A-Z\\n]{0,12}(?:" + RE_CABECALHO_ANTEC.source.replace(/^\\b/, "") + ")");
+function escopoDoProcesso(texto, principal, opts) {
   opts = opts || {};
-  const mot = analisarMotivos(texto);
-  const dec = analisarDecisoes(texto, opts.data);
-  const jz = analisarJuizo(texto);
-  const ap = analisarApensos(texto, opts.processo, opts);
+  const t = String(texto || "");
+  const prin = String(principal || "").replace(/\D/g, "");
+  const nums = numerosNoTexto(t);
+  const outrosNums = nums.filter((n) => !mesmoNumero(n.d, prin));
+  const temPrin = nums.some((n) => mesmoNumero(n.d, prin));
+  const distintosOutros = new Set(outrosNums.map((n) => n.d)).size;
+  // certidão/folha de antecedentes de verdade: pelo rótulo ou pelo cabeçalho (início do documento), não por citação no meio do texto
+  const antecedentes = !!((opts.rotulo && RE_ROTULO_ANTEC.test(sa(opts.rotulo))) || RE_CABECALHO_ANTEC_LINHA.test(sa(t.slice(0, 600))));
+  const ranges = [];              // trechos apagados [ini, fim, numero|null]
+  let modo = "frases";
+  // 1) Documento-lista (certidão de antecedentes, relatório com vários processos): só os blocos do processo atual
+  if (antecedentes || distintosOutros >= 3) {
+    modo = "blocos";
+    if (!prin || !temPrin) {
+      if (antecedentes || prin) ranges.push([0, t.length, null]);
+      else modo = "frases";        // sem número do processo atual: cai no modo frase a frase
+    } else {
+      let fimUltimo = 0;
+      for (let k = 0; k < nums.length; k++) {
+        const n = nums[k];
+        if (!mesmoNumero(n.d, prin)) continue;
+        // o bloco do processo atual vai do número dele até o próximo número de outro processo
+        const ini = Math.max(fimUltimo, (t.lastIndexOf("\n", n.i) + 1) || n.i);
+        const prox = nums.slice(k + 1).find((x) => !mesmoNumero(x.d, prin));
+        let fim = prox ? prox.i : t.length;
+        // recua até o começo da linha/frase do próximo número (ex.: "Processo 0001...")
+        if (prox) { const corte = Math.max(t.lastIndexOf("\n", prox.i), t.lastIndexOf(". ", prox.i)); if (corte > n.f) fim = corte + 1; }
+        if (ini > fimUltimo) ranges.push([fimUltimo, ini, null]);
+        fimUltimo = Math.max(fimUltimo, fim);
+      }
+      if (fimUltimo < t.length) ranges.push([fimUltimo, t.length, null]);
+    }
+  }
+  // 2) Frase a frase: trecho que fala de outro processo (número diferente ou gatilho de antecedentes) sai da análise
+  if (modo === "frases") {
+    const u = sa(t);
+    for (const [a, b] of frases(t)) {
+      const fu = u.slice(a, b);
+      const numOutro = outrosNums.find((n) => n.i >= a && n.i < b);
+      const numPrin = nums.find((n) => n.i >= a && n.i < b && mesmoNumero(n.d, prin));
+      const gatilho = RE_GATILHO_OUTRO.test(fu) && !RE_NEGA_OUTRO.test(fu) && !RE_DESTE_PROCESSO.test(fu);
+      // número do inquérito/termo/flagrante do próprio caso junto da imputação ("incurso no art. ..., autos do IP nº ...") não apaga a frase
+      const doMesmoCaso = numOutro && RE_DESTE_PROCESSO.test(fu) && /INQUERITO|\bIPL?\b|TERMO\s+CIRCUNSTANCIADO|\bTCO?\b|FLAGRANTE|APENS|AUTOS\s+PRINCIPAIS|ORIGEM/.test(fu) && !RE_GATILHO_OUTRO.test(fu);
+      if ((numOutro && !numPrin && !doMesmoCaso) || (gatilho && !numPrin)) ranges.push([a, b, numOutro ? numOutro.d : null]);
+    }
+  }
+  // monta o texto do escopo (mesmo tamanho: posições continuam valendo) e o que ficou de fora
+  const chars = t.split("");
+  const outros = new Map();
+  for (const [a, b, d] of ranges) {
+    for (let x = a; x < b; x++) if (chars[x] !== "\n") chars[x] = " ";
+    // crimes citados no trecho apagado, separados por número de processo (só para informar, nunca para o motivo)
+    const trecho = t.slice(a, b);
+    const nn = numerosNoTexto(trecho).filter((n) => !mesmoNumero(n.d, prin));
+    const pedacos = nn.length ? nn.map((n, k) => [n.d, trecho.slice(k === 0 ? 0 : n.i, k + 1 < nn.length ? nn[k + 1].i : trecho.length)]) : [[d || "", trecho]];
+    for (const [k, pd] of pedacos) {
+      const mot = analisarMotivos(pd);
+      if (!mot.motivo) continue;
+      if (!outros.has(k)) outros.set(k, { numero: k ? (k.length === 20 ? `${k.slice(0, 7)}-${k.slice(7, 9)}.${k.slice(9, 13)}.${k[13]}.${k.slice(14, 16)}.${k.slice(16)}` : k) : null, crimes: [] });
+      if (!outros.get(k).crimes.includes(mot.motivo)) outros.get(k).crimes.push(mot.motivo);
+    }
+  }
   return {
-    motivo: mot.motivo, artigos: mot.artigos, decisoes: dec.decisoes, data: dec.data,
-    juizos: jz.juizos, juizo: jz.principal, naturezaLeve: jz.naturezaLeve, apensos: ap,
-    alertas: [...new Set([].concat(mot.alertas, dec.alertas, ...mot.artigos.map((a) => a.alertas)))]
+    texto: chars.join(""), modo, antecedentes, temPrincipal: temPrin, apagou: ranges.length > 0,
+    tudoFora: ranges.some(([a, b]) => a === 0 && b === t.length),
+    outros: [...outros.values()].filter((o) => o.crimes.length)
   };
 }
-root.Escrivao = { analisar, analisarMotivos, analisarDecisoes, analisarJuizo, analisarApensos, converterAntigoParaCnj, ehDocumentoAntecedentes, extrairArtigos, descrever, cnjCurto, ufDoCnj, VERSAO_MOTOR: '3.0' };
-root.Velvet = root.Escrivao;   // mesmo motor, nome novo (Velvet 3.0)
+
+// ---------- motivo pelo assunto/título do TJ (regras do Velvet) ----------
+const ASSUNTO_TJ = {
+  "TRAFICO DE DROGAS E CONDUTAS AFINS": "tráfico de entorpecente", "TRAFICO DE DROGAS": "tráfico de entorpecente",
+  "LESAO CORPORAL CULPOSA NA DIRECAO DE VEICULO": "lesão corporal culposa na direção de veículo automotor",
+  "FURTO QUALIFICADO": "furto qualificado", "CRIMES CONTRA A FLORA": "crime contra a flora",
+  "PERTURBACAO DO TRABALHO OU DO SOSSEGO ALHEIOS": "perturbar alguém, o trabalho ou o sossego alheios", "PERTURBACAO DO TRABALHO OU SOSSEGO ALHEIOS": "perturbar alguém, o trabalho ou o sossego alheios",
+  // e-SAJ do MS: o assunto vem só com a última folha da árvore ("Lesão Corporal > Leve" -> "Leve")
+  "LEVE": "lesão corporal", "GRAVE": "lesão corporal grave", "GRAVISSIMA": "lesão corporal gravíssima",
+};
+function crimesPorNome(txt) {
+  const nomes = [];
+  for (const parte of txt.split(/\s*[,;]\s*|\s+-\s+|\s+\/\s+/)) {
+    const p = semAcento(parte.replace(/\(\d+\)/g, "")).trim();
+    if (!p) continue;
+    if (ASSUNTO_TJ[p.toUpperCase()]) { nomes.push(ASSUNTO_TJ[p.toUpperCase()]); continue; }
+    if (/VIOLENCIA DOMESTICA/.test(p) && /MULHER/.test(p)) { nomes.push(VDFM); continue; }
+    const c = CRIMES.concat(CRIMES_RASC).find((x) => x.nome && !String(x.nome).startsWith("(") && semAcento(String(x.nome)).trim() === p);
+    if (c) nomes.push(String(c.nome).trim());
+  }
+  const u = [...new Set(nomes)];
+  if (!u.length) return null;
+  return u.length === 1 ? u[0] : u.slice(0, -1).join(", ") + " e " + u[u.length - 1];
+}
+function crimesDoTitulo(txt, alertas) {
+  // layout em colunas pode jogar texto entre "(Art." e o número: "(Art. Violência Dom. e Fam.mul 140)"
+  const t = txt.replace(/\bart\s*\./gi, "art.").replace(/\s+/g, " ").replace(/\(\s*art\.\s*[^()\d]{2,60}?\s(\d+)/gi, "(art. $1");
+  const re = /\bart\.?\s*(\d+)\s*[º°]?(?:\s*[,\-]\s*§\s*(\d+)\s*[º°]?)?/gi;
+  const refs = [];
+  let m;
+  while ((m = re.exec(t))) {
+    const depois = t.slice(m.index + m[0].length, m.index + m[0].length + 60).split(/\bart\./i)[0];
+    const lm = depois.match(/^[^()]*?Lei\s*(?:n\s*[º°]\s*)?[^()\d]{0,40}?(\d{1,2}\.?\d{3})\s*\//i);
+    const lei = lm ? lm[1].replace(".", "") : "2848";
+    refs.push({ lei, art: parseInt(m[1], 10), par: m[2] ? parseInt(m[2], 10) : null });
+  }
+  if (!refs.length) return null;
+  const temLmp = refs.some((r) => r.lei === "11340");
+  // Com Maria da Penha no título, as lesões do art. 129 entram como violência doméstica (não repete).
+  const usar = refs.filter((r) => !(temLmp && r.lei === "2848" && r.art === 129));
+  const txts = usar.map((r) => `ART ${r.art}${r.par ? ` PAR ${r.par}` : ""} ${r.lei === "2848" ? "CP" : "LEI " + r.lei}`);
+  return descrever(txts, alertas);
+}
+function crimeDaSentenca(txt, alertas) {
+  const m = txt.match(/incurs[oa]s?\s+n[oa]s?\s+(?:artigos?|arts?\.)\s*([\s\S]{1,160}?)\s+(?:ambos\s+|todos\s+)?d[oa]\s+(?:Código Penal|CP)\b/i);
+  if (!m) return null;
+  const corpo = m[1].replace(/[°º]/g, "");
+  const tentativa = /c\/c\s*(?:o\s*)?(?:art(?:igo)?\.?\s*)?14\s*,?\s*(?:inciso\s*)?II\b/i.test(corpo);
+  const princ = corpo.split(/c\/c/i)[0];
+  const a = princ.match(/^(\d+)/);
+  if (!a) return null;
+  const p = princ.match(/§+\s*(\d+)(?:-?([A-Z])\b)?/);
+  const pu = /parágrafo único/i.test(princ);
+  const incs = (princ.replace(/^\d+(-?[A-Z]\b)?/, "").replace(/§+\s*\d+(-?[A-Z]\b)?/, "").match(/\b[IVXL]+\b/g) || []);
+  const letra = princ.match(/^\d+-([A-Z])\b/);
+  const base = `ART ${a[1]}${letra ? letra[1] : ""}` + (p ? ` PAR ${p[1]}${p[2] || ""}` : pu ? " PAR UNICO" : "") + " CP";
+  const refs = incs.length ? incs.map((i) => `${base.replace(" CP", "")} INC ${i} CP`) : [base];
+  const nome = descrever(refs, alertas);
+  return nome ? (tentativa ? "tentativa de " : "") + nome : null;
+}
+
+// Assunto que é só categoria ("Crimes contra o Patrimônio") não serve de motivo: dá lugar ao artigo do texto
+const RE_ASSUNTO_CATEGORIA = /^(?:D[OA]S?\s+)?(?:CRIMES?|DELITOS?|INFRACOES?|CONTRAVENCOES?)\s+(?:CONTRA|PREVISTOS?|DE\s+(?:PERIGO|TRANSITO)$|PRATICADOS?|EM\s+ESPECIE|DA\s+LEI)|^(?:DIREITO|PROCESSO)\s+PENAL|^LEGISLACAO|^LEIS?\s+(?:PENAIS\s+)?(?:EXTRAVAGANTES?|ESPECIAIS?)|^CRIMES?\s+(?:HEDIONDOS?|AMBIENTAIS)$|^(?:CRIME|CRIMES)$|^OUTROS$|^ACAO\s+PENAL/;
+function assuntoDaCapa(texto) {
+  const m = String(texto || "").match(/(?:^|\n|\t|\|)\s*Assuntos?(?:\s+Principal)?\s*[:\t\n|]+\s*([^\n\t|]{3,160})/i);
+  return m ? m[1].replace(/\s+/g, " ").trim() : null;
+}
+function motivoDoAssunto(assunto) {
+  if (!assunto) return { motivo: null, categoria: false, assunto: null };
+  // árvore "Crimes contra o Patrimônio > Roubo": vale a folha
+  const folhas = assunto.split(/\s*(?:>|»|\/)\s*/).filter(Boolean);
+  const folha = folhas[folhas.length - 1];
+  const u = sa(folha).trim();
+  if (RE_ASSUNTO_CATEGORIA.test(u)) return { motivo: null, categoria: true, assunto };
+  const al = [];
+  let m = /\bart/i.test(folha) ? crimesDoTitulo(folha, al) : crimesPorNome(folha);
+  let aproximado = false;
+  if (!m) {
+    // "Roubo Majorado", "Furto Tentado", "Estelionato Simples": tira o qualificador e tenta de novo
+    const tent = /\bTENTAD[OA]\b/.test(u);
+    const base = folha.replace(/\s+(?:majorad[oa]|circunstanciad[oa]|agravad[oa]|simples|tentad[oa]|consumad[oa]|privilegiad[oa])\b/gi, "").trim();
+    if (base && base !== folha) { const m2 = crimesPorNome(base); if (m2) { m = (tent ? "tentativa de " : "") + m2; aproximado = true; } }
+  }
+  return { motivo: m || null, categoria: false, assunto, aproximado };
+}
+// Tipo do documento (peso do motivo): sentença/acórdão > denúncia > decisão > outros
+function tipoDoDocumento(u, decisoes, rotulo) {
+  const r = sa(rotulo || "");
+  if (/SENTENCA|ACORDAO/.test(r) || decisoes.some((d) => /condena|absolvi/.test(d.tipo)) || /\b(?:CONDENO|ABSOLVO|JULGO (?:PROCEDENTE|IMPROCEDENTE))\b/.test(u)) return "sentença";
+  if (/DENUNCIA|QUEIXA/.test(r) || /OFERECE[R]?\s+(?:A\s+PRESENTE\s+)?DENUNCIA|VEM\s+(?:PERANTE\s+V\.?\s*EXA\.?\s+)?OFERECER\s+DENUNCIA|DENUNCIA\s+CONTRA/.test(u.slice(0, 4000))) return "denúncia";
+  if (/RECEBO\s+A\s+DENUNCIA|PRONUNCIO|DESCLASSIFIC/.test(u)) return "decisão";
+  return "documento";
+}
+const PESO_DOC = { "sentença": 6, "denúncia": 4, "decisão": 3, "assunto": 2, "documento": 1 };
+function analisar(texto, opts) {
+  opts = opts || {};
+  const esc = escopoDoProcesso(texto, opts.processo, opts);
+  const tEsc = esc.texto;
+  const mot = esc.tudoFora ? { artigos: [], motivo: null, alertas: [] } : analisarMotivos(tEsc);
+  const dec = esc.tudoFora ? { decisoes: [], alertas: [], data: null } : analisarDecisoes(tEsc, opts.data);
+  const jz = esc.tudoFora ? { juizos: [], principal: null, naturezaLeve: false } : analisarJuizo(tEsc);
+  const ap = analisarApensos(texto, opts.processo, opts);
+  const u = sa(tEsc);
+  const tipoDoc = tipoDoDocumento(u, dec.decisoes, opts.rotulo);
+  // sentença: a capitulação da condenação ("como incurso no art. ...") é o motivo mais seguro (pega desclassificação)
+  let motivo = mot.motivo;
+  if (tipoDoc === "sentença") {
+    const alS = [];
+    const disp = tEsc.slice(Math.max(0, tEsc.search(/ANTE O EXPOSTO|ISTO POSTO|ISSO POSTO|PELO EXPOSTO|DIANTE DO EXPOSTO|POSTO ISSO|DISPOSITIVO/i)));
+    const ms = crimeDaSentenca(disp.replace(/\s+/g, " "), alS) || null;
+    if (ms) motivo = ms;
+  }
+  const alertas = [].concat(mot.alertas, dec.alertas, ...mot.artigos.map((a) => a.alertas));
+  if (esc.tudoFora) alertas.push(esc.antecedentes ? "Certidão/folha de antecedentes sem o processo atual: os crimes dela são de outros processos e ficaram fora do motivo e da situação." : "Anexo com vários processos e nenhum é o atual: ficou fora do motivo e da situação.");
+  else if (esc.outros.length) alertas.push("Os anexos citam outros processos (antecedentes, reincidência, outras ações): os crimes deles ficaram fora do motivo. Veja \"Outros processos citados\".");
+  return {
+    motivo, artigos: mot.artigos, decisoes: dec.decisoes, data: dec.data, tipoDoc, peso: motivo ? (PESO_DOC[tipoDoc] || 1) : 0,
+    juizos: jz.juizos, juizo: jz.principal, naturezaLeve: jz.naturezaLeve, apensos: ap,
+    outrosProcessos: esc.outros, escopo: { modo: esc.modo, apagou: esc.apagou, tudoFora: esc.tudoFora },
+    alertas: [...new Set(alertas)]
+  };
+}
+root.Escrivao = { artigoPor, escopoDoProcesso, assuntoDaCapa, motivoDoAssunto, analisar, analisarMotivos, analisarDecisoes, analisarJuizo, analisarApensos, converterAntigoParaCnj, ehDocumentoAntecedentes, extrairArtigos, descrever, cnjCurto, ufDoCnj, VERSAO_MOTOR: '3.1' };
+root.Velvet = root.Escrivao;   // mesmo motor, nome novo (Velvet 3.1)
 if (typeof module !== 'undefined' && module.exports) module.exports = root.Escrivao;
 })(typeof self !== 'undefined' ? self : globalThis);

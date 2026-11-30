@@ -485,7 +485,7 @@
     if (!rawUrl || typeof rawUrl !== 'string' || /^(?:about:|javascript:|#)/i.test(rawUrl)) return;
     try {
       const abs = rawUrl.startsWith('blob:') ? rawUrl : new URL(rawUrl, window.location.href).href;
-      postarOuEnfileirar({ __izanagi: true, tipo: 'POPUP_URL', url: abs, silencioso: silenciarAbertura });
+      postarOuEnfileirar({ __izanagi: true, tipo: 'POPUP_URL', url: abs, reqHref: window.location.href, silencioso: silenciarAbertura });
     } catch (e) {}
   }
 
