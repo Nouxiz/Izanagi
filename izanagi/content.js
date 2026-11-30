@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.7'; } catch (e) { return '4.7.7'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.8'; } catch (e) { return '4.7.8'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -1816,7 +1816,7 @@
   }
 
   const ESTATICO = /\.(?:css|js|gif|png|jpe?g|svg|ico|woff2?|ttf|map)(?:[?#]|$)|\/webjars\/|\/imagens?(?:\/|$)|\/WebHelp|processando\.html|\/static\/pages\/|snowpiercer\.html/i;
-  const IGNORAR_URL_INSTITUCIONAL = /\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|resolucao|rescnj|cnj_?65|manual|tutorial|cartilha|regimento|termo_uso|politica_privacidade|ajuda|webhelp|wikipje|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|servicosonline|safesign|certisign|java\.com|acbr\.org|pjeoffice|shodo|assinador|guiadeinstalacao/i;
+  const IGNORAR_URL_INSTITUCIONAL = /\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|resolucao|rescnj|cnj_?65|manual|tutorial|cartilha|regimento|termo_uso|politica_privacidade|ajuda|webhelp|wikipje|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|\/(?:SessaoVirtualPublica|PendenciaPublica|ConsultaPublicacao|ConsultaJurisprudencia|ListaJuizados|RelatorioInterrupcoes|ConsultaPublicaGuia|CertidaoNegativaPositivaPublica|CertidaoSegundoGrau|CertidaoGuia|CertidaoPublica|Audiencia|ProcessoParte)(?:[?#]|$)|paginaInicialNavegacaoArquivos\.html|MovimentacaoTipoMovimentacaoTipoClasse|servicosonline|safesign|certisign|java\.com|acbr\.org|pjeoffice|shodo|assinador|guiadeinstalacao/i;
 
   async function baixar(url, diagErro) {
     if (sessaoAbort.signal.aborted) return null;
@@ -2621,8 +2621,8 @@
             if (rReq && rAtual && rReq !== rAtual) return;
           } catch (e) {}
         }
-        // Bloqueia endpoints de catálogo, autenticação, captcha e listagem por parte/advogado (ex.: TJPE /api/comarcas, /api/classes, /api/assuntos, /api/parte, keycloak.json)
-        if (/\/v\d+\/util\/(?:gera_captcha|site_infos)|gera_captcha|\/recaptcha\/|keycloak\.json|\/api\/(?:comarcas|classes|assuntos|captcha|pingauth|municipios|orgaos|varas|tribunais|estados|ufs|dominios|tabelas|config(?:uracoes)?|versao|parametros|disponibilidade|auth|token|sessao|parte|advogado)(?:[/?#]|$)/i.test(d.url || '')) return;
+        // Bloqueia endpoints de catálogo, autenticação, captcha e listagem por parte/advogado (ex.: TJPE /api/comarcas, /api/classes, /api/assuntos, /api/parte, keycloak.json, Projudi MovimentacaoTipoMovimentacaoTipoClasse)
+        if (/\/v\d+\/util\/(?:gera_captcha|site_infos)|gera_captcha|\/recaptcha\/|keycloak\.json|MovimentacaoTipoMovimentacaoTipoClasse|\/api\/(?:comarcas|classes|assuntos|captcha|pingauth|municipios|orgaos|varas|tribunais|estados|ufs|dominios|tabelas|config(?:uracoes)?|versao|parametros|disponibilidade|auth|token|sessao|parte|advogado)(?:[/?#]|$)/i.test(d.url || '')) return;
         const mTjmt = /\/ProcessosJudiciais\/(\d{20})\/\d+/i.exec(d.url || '');
         const mTjma = /apijuris\.tjma\.jus\.br\/v\d+\/(?:pg|sg)\/processos\b/i.test(d.url || '');
         if (IS_TOP && ehPaginaDeLista() && !forcarLeituraLista && !mTjmt && !mTjma) return;
@@ -2848,11 +2848,11 @@
               }
             } catch (e) {}
           }
-        } else if (/html/i.test(d.ct || '') || (/ajaxUtils\.do/i.test(d.url || '') && /<a\b/i.test(d.texto || ''))) {
+        } else if (/html/i.test(d.ct || '') || (/(?:ajaxUtils\.do|MovimentacaoArquivo\?[^#]*AJAX=ajax)/i.test(d.url || '') && /<a\b/i.test(d.texto || ''))) {
           // Ignora HTML do shell/visualizador da Pasta Digital e-SAJ (evita poluir textosLidos/Velvet com "Capa / Tela: 2152 chars" ao clicar em movimentações)
           if (/\/pastadigital\/(?:abrirDocumentoEdt|abrirPastaDigital)\.do|\/abrirDocumentoVinculadoMovimentacao\.do/i.test(d.url || '')) return;
           const docNet = new DOMParser().parseFromString(d.texto, 'text/html');
-          if (/ajaxUtils\.do/i.test(d.url || '') && opts.autoAnexos) {
+          if (/(?:ajaxUtils\.do|MovimentacaoArquivo\?[^#]*AJAX=ajax)/i.test(d.url || '') && opts.autoAnexos) {
             const movCtx = document.__izanagiProjudiMovAtual || null;
             docNet.querySelectorAll('a[href], a[onclick]').forEach((elA) => {
               const rawH = (elA.getAttribute('href') || '').trim();
@@ -3731,6 +3731,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.8', [
+        'Projudi TJGO: corrigido falso link 404 "/Id_MovimentacaoArquivo" no parser de onclick, bloqueados menus laterais e telas não-documentais (SessaoVirtualPublica, ProcessoParte, BuscaProcesso?PassoBusca=, paginaInicialNavegacaoArquivos.html, MovimentacaoTipoMovimentacaoTipoClasse) e habilitada a auto-expansão de movimentações/anexos na tabela #TabelaArquivos (incluindo leitura automática das respostas AJAX de MovimentacaoArquivo).'
+      ]],
       ['4.7.7', [
         'TJPE (Consulta Unificada) & APIs de catálogo: bloqueados endpoints de tabelas/busca/auth (/api/comarcas, /api/classes, /api/assuntos, /api/captcha, /api/pingauth, /api/parte, keycloak.json) para nunca contaminar o Velvet ou os dados com a tabela CNJ de assuntos ou resultados de busca por parte; página inicial do TJPE reconhecida como tela de busca.',
         'TJPE auto-expansão: expande automaticamente "Exibir todas as partes", "Exibir todas as movimentações" e trechos colapsados "(Clique para expandir) ..." nas movimentações do processo.'

@@ -57,8 +57,8 @@
   const ehUrlHttp = (u) => /^https?:\/\//i.test(String(u || ''));
   const HOST_PERMITIDO_ADAPTER = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
 
-  // Ignora PDFs e links institucionais de rodapé/menu/suporte (resoluções, manuais, tutoriais, regimentos, WordPress/CMS institucional, Java, Certisign, SafeSign, recibos que exigem login, etc.)
-  const IGNORAR_LINK = /\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|resolucao|rescnj|cnj_?65|manual|tutorial|cartilha|regimento|termo_uso|politica_privacidade|ajuda|webhelp|wikipje|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|servicosonline|safesign|certisign|java\.com|acbr\.org|pjeoffice|shodo|assinador|guiadeinstalacao|\/dejt\/?(?:$|[?#])|reportCertidaoPDF\.seam|reportReciboPDF\.seam|\/login\.seam/i;
+  // Ignora PDFs e links institucionais de rodapé/menu/suporte (resoluções, manuais, tutoriais, regimentos, WordPress/CMS institucional, menus Projudi, Java, Certisign, SafeSign, recibos que exigem login, etc.)
+  const IGNORAR_LINK = /\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|resolucao|rescnj|cnj_?65|manual|tutorial|cartilha|regimento|termo_uso|politica_privacidade|ajuda|webhelp|wikipje|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|\/(?:SessaoVirtualPublica|PendenciaPublica|ConsultaPublicacao|ConsultaJurisprudencia|ListaJuizados|RelatorioInterrupcoes|ConsultaPublicaGuia|CertidaoNegativaPositivaPublica|CertidaoSegundoGrau|CertidaoGuia|CertidaoPublica|Audiencia|ProcessoParte)(?:[?#]|$)|paginaInicialNavegacaoArquivos\.html|MovimentacaoTipoMovimentacaoTipoClasse|servicosonline|safesign|certisign|java\.com|acbr\.org|pjeoffice|shodo|assinador|guiadeinstalacao|\/dejt\/?(?:$|[?#])|reportCertidaoPDF\.seam|reportReciboPDF\.seam|\/login\.seam/i;
 
   function limparParametros(s) {
     return (s || '')
@@ -939,7 +939,7 @@
       try {
         const win = doc.defaultView || window;
         // Só expande na tela de detalhe do processo (nunca na tela de busca "Consulta Pública de Processos")
-        const ehDetalheProjudi = !!doc.querySelector('#mov1Grau, input[onclick*="displayRow"], input[onclick*="realcar"], [id*="moviment" i] tr.odd, [id*="moviment" i] tr.even')
+        const ehDetalheProjudi = !!doc.querySelector('#mov1Grau, #TabelaArquivos, input[onclick*="displayRow"], input[onclick*="realcar"], [id*="moviment" i] tr.odd, [id*="moviment" i] tr.even')
           || (!!doc.querySelector('table.resultTable tbody tr') && !doc.querySelector('input[type="submit"][value="Pesquisar"], input[type="button"][value="Pesquisar"]'));
         if (!ehDetalheProjudi) return;
 
@@ -960,7 +960,7 @@
         };
 
         const acharBotoesMais = () => {
-          const linhas = Array.from(doc.querySelectorAll('#mov1Grau tbody tr, #mov1Grau tr, table.resultTable tbody tr, table.resultTable tr, tr.odd, tr.even, tr[id*="mov" i]'));
+          const linhas = Array.from(doc.querySelectorAll('#mov1Grau tbody tr, #mov1Grau tr, #TabelaArquivos tbody tr, #TabelaArquivos tr, table.resultTable tbody tr, table.resultTable tr, tr.odd, tr.even, tr[id*="mov" i]'));
           const alvos = [];
           const vistos = new Set();
           for (const tr of linhas) {
@@ -1085,9 +1085,8 @@
       'a[href*="documento.do" i]',
       'a[href*="arquivo.do" i]',
       'a[href*="peca.do" i]',
-      'a[href*="BuscaProcesso?"][href*="Arquivo"]',
-      'a[href*="PaginaAtual=6"]',
-      'a[href*="PaginaAtual=8"]',
+      'a[href*="BuscaProcesso?"][href*="Id_Movimentacao"]',
+      'a[href*="MovimentacaoArquivo?"][href*="PaginaAtual="]',
       'table.resultTable table a[href*="_tj="]',
       '#mov1Grau table a[href*="_tj="]',
       'td[colspan] a[href*="_tj="]',
@@ -1103,9 +1102,17 @@
       'input[onclick*="Arquivo" i]'
     ],
 
+    extrairUrlDeElemento(el, loc) {
+      const hr = (el.getAttribute('href') || '').trim();
+      if (hr && /BuscaProcesso\?/i.test(hr) && /PassoBusca=/i.test(hr) && !/Id_MovimentacaoArquivo=/i.test(hr)) {
+        return false;
+      }
+      return null;
+    },
+
     extrairUrlDeOnclick(onclick, loc) {
       if (!onclick) return null;
-      const mUrl = onclick.match(/['"]((?:https?:\/\/[^'"]+|BuscaProcesso\?[^'"]+|(?:\/[^'"]*)?(?:movimentacao|documento|arquivo|download|peca)\.do\?[^'"]+|[^'"]*(?:MovimentacaoArquivo|ArquivoProcesso|visualizarArquivo|downloadArquivo)[^'"]*))['"]/i);
+      const mUrl = onclick.match(/['"]((?:https?:\/\/[^'"]+|BuscaProcesso\?[^'"]+|(?:\/[^'"]*)?(?:movimentacao|documento|arquivo|download|peca)\.do\?[^'"]+|[^'"]*(?:MovimentacaoArquivo|ArquivoProcesso|visualizarArquivo|downloadArquivo)[^'"]*(?:\?[^'"]+|\.[a-z]{2,5}(?:[?#][^'"]*)?)))['"]/i);
       if (mUrl && !/\.(?:gif|png|jpe?g|svg|css|js|ico)(?:[?#]|$)/i.test(mUrl[1])) {
         try { return new URL(mUrl[1], loc.href).href; } catch (e) {}
       }
