@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.6'; } catch (e) { return '4.7.6'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.7'; } catch (e) { return '4.7.7'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -677,6 +677,7 @@
     // Telas iniciais de busca em portais estaduais/federais/TSE/TRT
     if (/\/juridico\/sf\/(?:index_(?:nome|numero|comp)|proc_resultado_nome)\.jsp$/i.test(p)
       || (/(?:^|\.)tjrs\.jus\.br$/i.test(location.hostname) && /\/novo\/busca\/?$/i.test(p) && !ehWrapperIframeTribunal())
+      || (/(?:^|\.)tjpe\.jus\.br$/i.test(location.hostname) && /\/consultaprocessualunificada\/?$/i.test(p) && !P.acharProcesso(safeDecode(location.href)))
       || (/^consultaunificadapje\.tse\.jus\.br$/i.test(location.hostname) && (!h || h === '#/' || /^#\/public\/inicial/i.test(h)))
       || (/^balcaojus\.trf2\.jus\.br$/i.test(location.hostname) && (!h || h === '#/' || /^#\/consultar\/?$/i.test(h)))
       || (/^pje\.trt\d{1,2}\.jus\.br$/i.test(location.hostname) && /^\/consultaprocessual\/?$/i.test(p) && !P.acharProcesso(safeDecode(location.href)))) {
@@ -2620,7 +2621,8 @@
             if (rReq && rAtual && rReq !== rAtual) return;
           } catch (e) {}
         }
-        if (/\/v\d+\/util\/(?:gera_captcha|site_infos)|gera_captcha|\/recaptcha\//i.test(d.url || '')) return;
+        // Bloqueia endpoints de catálogo, autenticação, captcha e listagem por parte/advogado (ex.: TJPE /api/comarcas, /api/classes, /api/assuntos, /api/parte, keycloak.json)
+        if (/\/v\d+\/util\/(?:gera_captcha|site_infos)|gera_captcha|\/recaptcha\/|keycloak\.json|\/api\/(?:comarcas|classes|assuntos|captcha|pingauth|municipios|orgaos|varas|tribunais|estados|ufs|dominios|tabelas|config(?:uracoes)?|versao|parametros|disponibilidade|auth|token|sessao|parte|advogado)(?:[/?#]|$)/i.test(d.url || '')) return;
         const mTjmt = /\/ProcessosJudiciais\/(\d{20})\/\d+/i.exec(d.url || '');
         const mTjma = /apijuris\.tjma\.jus\.br\/v\d+\/(?:pg|sg)\/processos\b/i.test(d.url || '');
         if (IS_TOP && ehPaginaDeLista() && !forcarLeituraLista && !mTjmt && !mTjma) return;
@@ -3729,6 +3731,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.7', [
+        'TJPE (Consulta Unificada) & APIs de catálogo: bloqueados endpoints de tabelas/busca/auth (/api/comarcas, /api/classes, /api/assuntos, /api/captcha, /api/pingauth, /api/parte, keycloak.json) para nunca contaminar o Velvet ou os dados com a tabela CNJ de assuntos ou resultados de busca por parte; página inicial do TJPE reconhecida como tela de busca.',
+        'TJPE auto-expansão: expande automaticamente "Exibir todas as partes", "Exibir todas as movimentações" e trechos colapsados "(Clique para expandir) ..." nas movimentações do processo.'
+      ]],
       ['4.7.6', [
         'Filiação na capa (TJDFT e demais tribunais): quando a 1ª linha de "Filiação:" traz "PAI NAO DECLARADO" / "DESCONHECIDO" e a 2ª linha traz o nome da mãe, a mãe agora é extraída corretamente; e quando "Filiação:" vier em branco seguida de "Advogado Reu : UF000000 - NOME", o advogado nunca mais vaza para "Nome do Pai" nem cola "Outros Dados das Partes".'
       ]],

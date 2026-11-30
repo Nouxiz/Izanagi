@@ -949,6 +949,7 @@
           doc.__izanagiProjudiExpandidos.clear();
           doc.querySelectorAll('a, button, span[onclick], img[onclick]').forEach((el) => {
             if (el.__izanagiProjudiExp) el.__izanagiProjudiExp = false;
+          if (el.__izanagiTjpeExp) el.__izanagiTjpeExp = false;
           });
         }
 
@@ -2284,6 +2285,30 @@
     detectar(loc) {
       return /(?:^|\.)tjpe\.jus\.br$/i.test(loc.hostname) && /\/consultaprocessualunificada/i.test(loc.pathname);
     },
+    prepararPagina(doc) {
+      if (!doc || !/\/processo\//i.test((doc.location && doc.location.pathname) || '')) return;
+      try {
+        const win = doc.defaultView || window;
+        // 1. Expande "Exibir todas as partes" e "Exibir todas as movimentações" no AngularJS do TJPE (nunca re-clica se já diz "Exibir apenas 5")
+        doc.querySelectorAll('a[ng-click*="exibirTodasPartes"], a[ng-click*="exibirTodasMovimentacoes"]').forEach((a) => {
+          if (!a || a.__izanagiTjpeExp || a.offsetParent === null) return;
+          if (/exibir\s+todas/i.test(compactar(textoDe(a)))) {
+            a.__izanagiTjpeExp = true;
+            clicarSeguro(a, win);
+          }
+        });
+        // 2. Expande textos colapsados "(Clique para expandir) ..." nas movimentações (até 40 por passagem)
+        let expCount = 0;
+        doc.querySelectorAll('a[ng-click*="toggleReadMore"]').forEach((a) => {
+          if (expCount >= 40 || !a || a.__izanagiTjpeExp || a.offsetParent === null) return;
+          if (/expandir/i.test(compactar(textoDe(a)))) {
+            a.__izanagiTjpeExp = true;
+            expCount++;
+            clicarSeguro(a, win);
+          }
+        });
+      } catch (e) {}
+    },
     seletoresMov: ['.p-datatable tbody tr', '.ui-datatable tbody tr', '.mat-row', '[class*="moviment" i]', 'table tbody tr'],
     seletoresLinkMov: 'a[href*=".pdf"], a[href*="documento"], a[href*="arquivo"], a[href*="download"], a[onclick*="documento" i], a[href]',
     seletoresAnexos: ['a[href*=".pdf"]', 'a[href*="documento"]', 'a[href*="arquivo"]', 'a[href*="download"]', 'a[onclick*="documento" i]']
@@ -2631,6 +2656,7 @@
           if (el.__izanagiAtoLido) el.__izanagiAtoLido = false;
           if (el.__izanagiPdfLido) el.__izanagiPdfLido = false;
           if (el.__izanagiProjudiExp) el.__izanagiProjudiExp = false;
+          if (el.__izanagiTjpeExp) el.__izanagiTjpeExp = false;
         });
       }
     } catch (e) {}
