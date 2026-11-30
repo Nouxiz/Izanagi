@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.8'; } catch (e) { return '4.7.8'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.9'; } catch (e) { return '4.7.9'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -620,6 +620,10 @@
       }
     } catch (e) {}
     return false;
+  }
+
+  function ehTjmtRetorno() {
+    return /consultaprocessual\.tjmt\.jus\.br$/i.test(location.hostname) && /\/consulta-retorno\b/i.test(location.pathname || '');
   }
 
   function ehPaginaDeLista() {
@@ -2401,6 +2405,15 @@
       agendarUI();
       return;
     }
+    if (IS_TOP && ehTjmtRetorno()) {
+      // No TJMT (/consulta-retorno), a lista de resultados ("Ver processo completo") fica no DOM atrás do detalhe aberto;
+      // nunca raspa document.body para evitar misturar outros processos da pesquisa — os dados vêm limpos da API ProcessosJudiciais/{cnj}/{id}
+      if (!tjmtDetalheAtivo) {
+        setStatus('Lista TJMT — clique em "Ver processo completo" para extrair o processo.');
+      }
+      agendarUI();
+      return;
+    }
     if (IS_TOP && ehPaginaDeLista() && !forcar && !forcarLeituraLista) {
       setStatus('Página de busca/lista — abra um processo para extrair confirmações.');
       agendarUI();
@@ -2625,6 +2638,8 @@
         if (/\/v\d+\/util\/(?:gera_captcha|site_infos)|gera_captcha|\/recaptcha\/|keycloak\.json|MovimentacaoTipoMovimentacaoTipoClasse|\/api\/(?:comarcas|classes|assuntos|captcha|pingauth|municipios|orgaos|varas|tribunais|estados|ufs|dominios|tabelas|config(?:uracoes)?|versao|parametros|disponibilidade|auth|token|sessao|parte|advogado)(?:[/?#]|$)/i.test(d.url || '')) return;
         const mTjmt = /\/ProcessosJudiciais\/(\d{20})\/\d+/i.exec(d.url || '');
         const mTjma = /apijuris\.tjma\.jus\.br\/v\d+\/(?:pg|sg)\/processos\b/i.test(d.url || '');
+        // No TJMT /consulta-retorno, ignora payloads de listagem/pesquisa (que trazem vários processos) e aceita só o detalhe ProcessosJudiciais/{cnj}/{id} ou PDF
+        if (IS_TOP && ehTjmtRetorno() && !mTjmt && d.kind !== 'pdf') return;
         if (IS_TOP && ehPaginaDeLista() && !forcarLeituraLista && !mTjmt && !mTjma) return;
         const sidNet = sessaoId;
         let texto = '';
@@ -2972,7 +2987,7 @@
   function processarNovos() {
     obsTimer = null;
     if (IS_TOP) verificarProcesso();
-    if (IS_TOP && (ehPaginaDeLista() || ehWrapperIframeTribunal())) { novosNos.clear(); return; }
+    if (IS_TOP && (ehPaginaDeLista() || ehWrapperIframeTribunal() || ehTjmtRetorno())) { novosNos.clear(); return; }
     // Enquanto a paginação automática do TJSP está clicando em "Mais", aguarda o lote final para não travar o DOM
     if (document.__izanagiPaginando || document.__izanagiOcupado) {
       obsTimer = setTimeout(processarNovos, 200);
@@ -3731,6 +3746,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.9', [
+        'TJMT (/consulta-retorno): isolada a leitura do detalhe aberto contra a lista de resultados no fundo ("Ver processo completo") — varrer(), MutationObserver e respostas de pesquisa não misturam mais dados de outros processos da busca; o painel usa exclusivamente o JSON individual ProcessosJudiciais/{cnj}/{id}.'
+      ]],
       ['4.7.8', [
         'Projudi TJGO: corrigido falso link 404 "/Id_MovimentacaoArquivo" no parser de onclick, bloqueados menus laterais e telas não-documentais (SessaoVirtualPublica, ProcessoParte, BuscaProcesso?PassoBusca=, paginaInicialNavegacaoArquivos.html, MovimentacaoTipoMovimentacaoTipoClasse) e habilitada a auto-expansão de movimentações/anexos na tabela #TabelaArquivos (incluindo leitura automática das respostas AJAX de MovimentacaoArquivo).'
       ]],
