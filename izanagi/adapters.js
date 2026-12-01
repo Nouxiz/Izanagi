@@ -1737,12 +1737,15 @@
       'embed[src*=".pdf"]'
     ],
     async resolverHtmlIntermediario({ doc, html, urlFinal }) {
+      const ehCloud = /^https?:\/\/(?:storage\.googleapis\.com|[^/]*s3[^/]*\.amazonaws\.com)\//i.test(urlFinal || '');
       const urls = [];
       doc.querySelectorAll('iframe[src], embed[src], object[data], a[href*=".pdf"]').forEach((el) => {
-        const u = el.getAttribute('src') || el.getAttribute('data') || el.getAttribute('href');
-        if (u && !/^(?:about:|javascript:|#)/i.test(u)) {
-          try { const abs = new URL(u, urlFinal).href; if (ehUrlHttp(abs)) urls.push(abs); } catch (e) {}
-        }
+        const u = (el.getAttribute('src') || el.getAttribute('data') || el.getAttribute('href') || '').trim();
+        if (!u || /^(?:about:|javascript:|#)/i.test(u)) return;
+        // Em HTML arquivado em bucket GCS/S3, nunca resolve caminhos relativos (ex.: /pje/...visualizarExpediente.seam -> 403 no GCS)
+        if (ehCloud && !/^https?:\/\//i.test(u)) return;
+        if (ehCloud && !/\.pdf(?:[?#]|$)/i.test(u)) return;
+        try { const abs = new URL(u, urlFinal).href; if (ehUrlHttp(abs)) urls.push(abs); } catch (e) {}
       });
       const rePdf = /['"](https?:\/\/[^'"\s]+\.pdf(?:\?[^'"\s]*)?)['"]/gi;
       let m;
@@ -1788,12 +1791,15 @@
       '[data-href*=".pdf"]'
     ],
     async resolverHtmlIntermediario({ doc, html, urlFinal }) {
+      const ehCloud = /^https?:\/\/(?:storage\.googleapis\.com|[^/]*s3[^/]*\.amazonaws\.com)\//i.test(urlFinal || '');
       const urls = [];
       doc.querySelectorAll('iframe[src], embed[src], object[data], a[href*=".pdf"]').forEach((el) => {
-        const u = el.getAttribute('src') || el.getAttribute('data') || el.getAttribute('href');
-        if (u && !/^(?:about:|javascript:|#)/i.test(u)) {
-          try { const abs = new URL(u, urlFinal).href; if (ehUrlHttp(abs)) urls.push(abs); } catch (e) {}
-        }
+        const u = (el.getAttribute('src') || el.getAttribute('data') || el.getAttribute('href') || '').trim();
+        if (!u || /^(?:about:|javascript:|#)/i.test(u)) return;
+        // Em HTML arquivado em bucket GCS/S3, nunca resolve caminhos relativos (ex.: /pje/...visualizarExpediente.seam -> 403 no GCS)
+        if (ehCloud && !/^https?:\/\//i.test(u)) return;
+        if (ehCloud && !/\.pdf(?:[?#]|$)/i.test(u)) return;
+        try { const abs = new URL(u, urlFinal).href; if (ehUrlHttp(abs)) urls.push(abs); } catch (e) {}
       });
       const rePdf = /['"](https?:\/\/[^'"\s]+\.pdf(?:\?[^'"\s]*)?)['"]/gi;
       let m;

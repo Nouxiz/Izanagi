@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.16'; } catch (e) { return '4.7.16'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.17'; } catch (e) { return '4.7.17'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -1860,7 +1860,8 @@
 
   async function baixar(url, diagErro) {
     if (sessaoAbort.signal.aborted) return null;
-    if (!ehUrlPermitidaRede(url) || IGNORAR_URL_INSTITUCIONAL.test(url) || (/BuscaProcesso\?/i.test(url) && ((/[?&]PassoBusca=/i.test(url) && !/[?&]Id_MovimentacaoArquivo=/i.test(url)) || /[?&](?:acessibilidade|recibo|CodigoVerificacao)=/i.test(url)))) {
+    const ehFalsoEndpointCloud = /^https?:\/\/(?:storage\.googleapis\.com|[^/]*s3[^/]*\.amazonaws\.com)\/(?:pje\/|[^?#]*\.(?:seam|do|jsp|jsf)(?:[?#]|$))/i.test(url || '');
+    if (!ehUrlPermitidaRede(url) || IGNORAR_URL_INSTITUCIONAL.test(url) || ehFalsoEndpointCloud || (/BuscaProcesso\?/i.test(url) && ((/[?&]PassoBusca=/i.test(url) && !/[?&]Id_MovimentacaoArquivo=/i.test(url)) || /[?&](?:acessibilidade|recibo|CodigoVerificacao)=/i.test(url)))) {
       if (diagErro) diagErro.motivo = 'bloqueada';
       return null;
     }
@@ -3830,6 +3831,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.17', [
+        'Jusbrasil / Juspro (anexos .html do PJe no GCS/S3): corrigido definitivamente o vazamento de HTTP 403 em storage.googleapis.com/pje/... — AdapterJusbrasil e AdapterJuspro não resolvem mais <iframe src="/pje/..."> relativos dentro de HTML arquivado em bucket cloud, e baixar() bloqueia endpoints .seam/.do/.jsp sobre GCS/S3.'
+      ]],
       ['4.7.16', [
         'TJMA (Jurisconsult): adicionada leitura interativa automática dos botões "BAIXAR" na aba DOCUMENTOS (silenciando download/aba e lendo os PDFs direto em memória, além de abrir a aba DOCUMENTOS ao clicar em "Revarrer + ler anexos"), extração de movimentações no Ionic (ion-item/ion-card) + campos adicionais no JSON da API apijuris.tjma.jus.br, e bloqueio de /v1/util/comarcas.'
       ]],
