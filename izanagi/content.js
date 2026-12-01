@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.15'; } catch (e) { return '4.7.15'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.16'; } catch (e) { return '4.7.16'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -842,6 +842,8 @@
       dItem.__izanagiTjrjAtoAtual = null;
       dItem.__izanagiTjpaLendoPdfs = false;
       dItem.__izanagiTjpaDocAtual = null;
+      dItem.__izanagiTjmaLendoDocs = false;
+      dItem.__izanagiTjmaDocAtual = null;
       dItem.__izanagiPjePaginando = false;
       dItem.__izanagiPjeLendoDocs = false;
       dItem.__izanagiPjeDocAtual = null;
@@ -2672,9 +2674,10 @@
         } catch (e) {}
         if (!uOk) return;
         if (document.__izanagiJbDocAtual) document.__izanagiJbDocAtual.urlRecebida = true;
+        if (document.__izanagiTjmaDocAtual) document.__izanagiTjmaDocAtual.pdfRecebido = true;
         const cdPop = extrairCdDoc(d.url);
         const existentePop = obterMetaDoc(d.url, cdPop);
-        const ctxAtivo = document.__izanagiJbDocAtual || document.__izanagiPjeDocAtual || document.__izanagiTjpaDocAtual || document.__izanagiTjrjAtoAtual || null;
+        const ctxAtivo = document.__izanagiJbDocAtual || document.__izanagiPjeDocAtual || document.__izanagiTjpaDocAtual || document.__izanagiTjmaDocAtual || document.__izanagiTjrjAtoAtual || null;
         // Se já temos título oficial do catálogo para este hash, preserva título/data mas ainda vincula elLink/elLinha do card clicado para colar o selo!
         const ctxPopFresco = !!(ctxAtivo && (!ctxAtivo.ts || (Date.now() - ctxAtivo.ts < 3000)));
         const infoPop = (existentePop && existentePop.tituloOficial)
@@ -2694,8 +2697,8 @@
             if (rReq && rAtual && rReq !== rAtual) return;
           } catch (e) {}
         }
-        // Bloqueia endpoints de catálogo, autenticação, captcha e listagem por parte/advogado (ex.: TJPE /api/comarcas, /api/classes, /api/assuntos, /api/parte, keycloak.json, Projudi MovimentacaoTipoMovimentacaoTipoClasse)
-        if (/\/v\d+\/util\/(?:gera_captcha|site_infos)|gera_captcha|\/recaptcha\/|keycloak\.json|MovimentacaoTipoMovimentacaoTipoClasse|\/api\/(?:comarcas|classes|assuntos|captcha|pingauth|municipios|orgaos|varas|tribunais|estados|ufs|dominios|tabelas|config(?:uracoes)?|versao|parametros|disponibilidade|auth|token|sessao|parte|advogado)(?:[/?#]|$)/i.test(d.url || '')) return;
+        // Bloqueia endpoints de catálogo, autenticação, captcha e listagem por parte/advogado (ex.: TJPE /api/comarcas, TJMA /v1/util/comarcas, keycloak.json, Projudi MovimentacaoTipoMovimentacaoTipoClasse)
+        if (/\/v\d+\/util\/(?:gera_captcha|site_infos|comarcas|classes|assuntos|orgaos)|gera_captcha|\/recaptcha\/|keycloak\.json|MovimentacaoTipoMovimentacaoTipoClasse|\/api\/(?:comarcas|classes|assuntos|captcha|pingauth|municipios|orgaos|varas|tribunais|estados|ufs|dominios|tabelas|config(?:uracoes)?|versao|parametros|disponibilidade|auth|token|sessao|parte|advogado)(?:[/?#]|$)/i.test(d.url || '')) return;
         const mTjmt = /\/ProcessosJudiciais\/(\d{20})\/\d+/i.exec(d.url || '');
         const mTjma = /apijuris\.tjma\.jus\.br\/v\d+\/(?:pg|sg)\/processos\b/i.test(d.url || '');
         // No TJMT /consulta-retorno, ignora payloads de listagem/pesquisa (que trazem vários processos) e aceita só o detalhe ProcessosJudiciais/{cnj}/{id} ou PDF
@@ -2708,7 +2711,7 @@
         const ehGraphqlMeta = /graphql|apollo-batch|clarity\.ms/i.test(d.url || '');
         const docAtivoCtx = ehGraphqlMeta
           ? null
-          : (document.__izanagiJbDocAtual || document.__izanagiPjeDocAtual || document.__izanagiTjpaDocAtual || document.__izanagiTjrjAtoAtual || null);
+          : (document.__izanagiJbDocAtual || document.__izanagiPjeDocAtual || document.__izanagiTjpaDocAtual || document.__izanagiTjmaDocAtual || document.__izanagiTjrjAtoAtual || null);
         const ctxFresco = !!(docAtivoCtx && (!docAtivoCtx.ts || (Date.now() - docAtivoCtx.ts < 4500)));
         const exNet = obterMetaDoc(d.url, cdDoc);
         const metaNet = (ehAjaxTela || ehGraphqlMeta)
@@ -2720,6 +2723,7 @@
                   : (exNet || { url: d.url, pdfUrl: d.url, cdDoc })));
         if (d.kind === 'pdf') {
           if (document.__izanagiTjpaDocAtual) document.__izanagiTjpaDocAtual.pdfRecebido = true;
+          if (document.__izanagiTjmaDocAtual) document.__izanagiTjmaDocAtual.pdfRecebido = true;
           texto = await pdfParaTexto(d.buffer, metaNet);
           if (sidNet !== sessaoId) return;
           if (metaNet && typeof metaNet === 'object') {
@@ -2744,8 +2748,8 @@
               }
               return '';
             };
-            const DESC_KEYS = ['descricao', 'movimento', 'movimentacao', 'des_movimento', 'descMovimento', 'texto', 'complemento', 'nome', 'detalhe'];
-            const DATA_KEYS = ['data', 'dataHora', 'dataMovimentacao', 'dataMovimento', 'dat_movimento', 'dtMovimento', 'dt_movimento', 'data_movimento', 'data_hora'];
+            const DESC_KEYS = ['descricao', 'movimento', 'movimentacao', 'des_movimento', 'descMovimento', 'dsc_movimento', 'desc_movimento', 'des_movimentacao', 'ds_movimento', 'txt_movimento', 'descricaoMovimento', 'historico', 'texto', 'complemento', 'nome', 'detalhe'];
+            const DATA_KEYS = ['data', 'dataHora', 'dataMovimentacao', 'dataMovimento', 'dat_movimento', 'dtMovimento', 'dt_movimento', 'dta_movimento', 'dt_movimentacao', 'dtMovimentacao', 'data_movimento', 'data_mov', 'dat_mov', 'dh_movimento', 'data_hora', 'dataPublicacao', 'dataCadastro'];
             const pareceArrayMovs = (arr) => arr.some((it) => it && typeof it === 'object' && !!lerCampo(it, DESC_KEYS) && !!lerCampo(it, DATA_KEYS));
             const coletarMovsJson = (o, prof, emListaMov) => {
               if (!o || prof > 6) return;
@@ -3826,6 +3830,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.16', [
+        'TJMA (Jurisconsult): adicionada leitura interativa automática dos botões "BAIXAR" na aba DOCUMENTOS (silenciando download/aba e lendo os PDFs direto em memória, além de abrir a aba DOCUMENTOS ao clicar em "Revarrer + ler anexos"), extração de movimentações no Ionic (ion-item/ion-card) + campos adicionais no JSON da API apijuris.tjma.jus.br, e bloqueio de /v1/util/comarcas.'
+      ]],
       ['4.7.15', [
         'Selos dos PDFs simplificados para 3 estados diretos: "📄✓ N dado(s) (...)" (amarelo), "📄🖼️ Escaneado (usar OCR)" (ciano) e "📄✓ PDF lido · sem dados" (cinza discreto).'
       ]],

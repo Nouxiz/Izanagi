@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Izanagi - Investigador de Processos & PDFs",
-  "version": "4.7.15",
+  "version": "4.7.16",
   "minimum_chrome_version": "116",
   "description": "Extrator de dados cadastrais (CPF/CNPJ validados, mãe, pai, endereço, telefone, e-mail, RG), leitura de certidões e PDFs via PDF.js + OCR local e busca em movimentações (.jus.br, Jusbrasil, Juspro e Escavador).",
   "permissions": [

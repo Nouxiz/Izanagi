@@ -2302,6 +2302,147 @@
     detectar(loc) {
       return /(?:^|\.)jurisconsult\.tjma\.jus\.br$/i.test(loc.hostname);
     },
+    lerAnexosInterativos(doc, forcar) {
+      if (!doc) return;
+      try {
+        const win = doc.defaultView || window;
+        if (doc.__izanagiTjmaLendoDocs) return;
+        if (forcar) {
+          doc.querySelectorAll('button, ion-button, a').forEach((el) => {
+            if (el.__izanagiTjmaDocLido && !el.querySelector('.izanagi-doc-tag') && !(el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains('izanagi-doc-tag'))) {
+              el.__izanagiTjmaDocLido = false;
+            }
+          });
+        }
+        const acharBotoesBaixar = () => Array.from(doc.querySelectorAll('button, ion-button, a')).filter((el) => {
+          if (!el || el.offsetParent === null || el.__izanagiTjmaDocLido || el.closest('#izanagi-panel')) return false;
+          const tx = compactar(textoDe(el));
+          return /^baixar$/i.test(tx);
+        });
+
+        const iniciarFila = () => {
+          if (doc.__izanagiTjmaLendoDocs) return;
+          const filaInicial = acharBotoesBaixar();
+          if (!filaInicial.length) return;
+          doc.__izanagiTjmaLendoDocs = true;
+          ocuparDoc(doc, 1);
+          const gen = doc.__izanagiGen || 0;
+          let idx = 0;
+          const tgtOrigin = originSeguro(win);
+          try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: true }, tgtOrigin); } catch (e) {}
+
+          const encerrarTjmaDocs = () => {
+            if ((doc.__izanagiGen || 0) === gen) {
+              doc.__izanagiTjmaLendoDocs = false;
+              ocuparDoc(doc, -1);
+              setTimeout(() => {
+                if (docVivo(doc, gen) && !doc.__izanagiTjmaLendoDocs) doc.__izanagiTjmaDocAtual = null;
+              }, 2500);
+              setTimeout(() => {
+                if ((doc.__izanagiGen || 0) === gen) {
+                  try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: false }, tgtOrigin); } catch (e) {}
+                }
+              }, 3500);
+            }
+          };
+
+          const abrirProximoDoc = () => {
+            try {
+              const fila = docVivo(doc, gen) ? acharBotoesBaixar() : [];
+              if (!fila.length || idx >= 60) {
+                encerrarTjmaDocs();
+                return;
+              }
+              try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_PING' }, tgtOrigin); } catch (e) {}
+              const alvo = fila[0];
+              alvo.__izanagiTjmaDocLido = true;
+              idx++;
+
+              const linhaDoc = alvo.closest('ion-item, ion-card, tr, li, .item') || alvo.parentElement;
+              const txtLinha = linhaDoc ? compactar(textoDe(linhaDoc)).slice(0, 160) : '';
+              const mData = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(txtLinha);
+              const tituloLimpo = txtLinha
+                .replace(/\bbaixar\b/gi, '')
+                .replace(/\b\d{2}\/\d{2}\/\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?\b/g, '')
+                .replace(/^[-–:\s]+|[-–:\s]+$/g, '')
+                .slice(0, 95)
+                .trim();
+
+              doc.__izanagiTjmaDocAtual = {
+                titulo: tituloLimpo || 'Documento TJMA',
+                data: mData ? mData[1] : null,
+                elLink: alvo,
+                elLinha: linhaDoc,
+                ts: Date.now(),
+                pdfRecebido: false
+              };
+
+              clicarSeguro(alvo, win);
+
+              const tInicio = Date.now();
+              const aguardarDoc = () => {
+                try {
+                  if (!docVivo(doc, gen)) { abrirProximoDoc(); return; }
+                  const recebeu = !!(doc.__izanagiTjmaDocAtual && doc.__izanagiTjmaDocAtual.pdfRecebido);
+                  if (!recebeu && (Date.now() - tInicio) < 2200) {
+                    setTimeout(aguardarDoc, 180);
+                    return;
+                  }
+                  setTimeout(abrirProximoDoc, 260);
+                } catch (e) {
+                  encerrarTjmaDocs();
+                }
+              };
+              setTimeout(aguardarDoc, 380);
+            } catch (e) {
+              encerrarTjmaDocs();
+            }
+          };
+
+          setTimeout(abrirProximoDoc, 350);
+        };
+
+        if (forcar && !acharBotoesBaixar().length) {
+          const abaDocs = Array.from(doc.querySelectorAll('ion-segment-button, button, [role="tab"]')).find((el) => {
+            if (!el || el.offsetParent === null || el.closest('#izanagi-panel')) return false;
+            return /^documentos$/i.test(compactar(textoDe(el)));
+          });
+          if (abaDocs && !abaDocs.classList.contains('segment-activated')) {
+            const gen = doc.__izanagiGen || 0;
+            clicarSeguro(abaDocs, win);
+            let espera = 0;
+            const aguardarAba = () => {
+              if (!docVivo(doc, gen)) return;
+              if (acharBotoesBaixar().length > 0 || espera >= 6) {
+                iniciarFila();
+                return;
+              }
+              espera++;
+              setTimeout(aguardarAba, 400);
+            };
+            setTimeout(aguardarAba, 450);
+            return;
+          }
+        }
+
+        iniciarFila();
+      } catch (e) {}
+    },
+    coletarMovsDom(doc) {
+      if (!doc) return [];
+      const out = [];
+      const vistos = new Set();
+      doc.querySelectorAll('ion-item, ion-card, table tbody tr').forEach((el) => {
+        if (!el || el.closest('#izanagi-panel, header, nav, footer')) return;
+        const txt = compactar(textoDe(el));
+        if (txt.length < 15 || txt.length > 2000 || vistos.has(txt)) return;
+        const mDt = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(txt);
+        if (!mDt) return;
+        vistos.add(txt);
+        out.push({ element: el, el, texto: txt, data: mDt[1] });
+      });
+      return out;
+    },
     seletoresMov: [
       '[class*="moviment"] ion-item',
       '[class*="moviment"] ion-card',
@@ -2754,6 +2895,8 @@
       doc.__izanagiTjrjAtoAtual = null;
       doc.__izanagiTjpaLendoPdfs = false;
       doc.__izanagiTjpaDocAtual = null;
+      doc.__izanagiTjmaLendoDocs = false;
+      doc.__izanagiTjmaDocAtual = null;
       doc.__izanagiProjudiLendo = false;
       doc.__izanagiProjudiMovAtual = null;
       if (doc.__izanagiPjeClicados && doc.__izanagiPjeClicados.clear) doc.__izanagiPjeClicados.clear();
@@ -2766,6 +2909,7 @@
           if (el.__izanagiPjeDocLido) el.__izanagiPjeDocLido = false;
           if (el.__izanagiAtoLido) el.__izanagiAtoLido = false;
           if (el.__izanagiPdfLido) el.__izanagiPdfLido = false;
+          if (el.__izanagiTjmaDocLido) el.__izanagiTjmaDocLido = false;
           if (el.__izanagiProjudiExp) el.__izanagiProjudiExp = false;
           if (el.__izanagiTjpeExp) el.__izanagiTjpeExp = false;
         });
