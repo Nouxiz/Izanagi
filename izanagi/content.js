@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.10'; } catch (e) { return '4.7.10'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.11'; } catch (e) { return '4.7.11'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -2339,6 +2339,36 @@
     return 0;
   }
 
+  function dispararInterativos(forcar) {
+    if (!adapterAtivo || typeof adapterAtivo.lerAnexosInterativos !== 'function') return;
+    const onTextoModal = (textoModal, infoModal) => {
+      if (!textoModal || textoModal.trim().length < 20) return;
+      const tit = (infoModal && infoModal.titulo) || 'Íntegra do Ato';
+      const dt = (infoModal && infoModal.data) || null;
+      const urlVirtual = `modal://${encodeURIComponent(tit)}|${dt || ''}|${P.hashTexto(textoModal)}`;
+      const metaM = registrarMetaDoc({
+        url: urlVirtual,
+        titulo: tit,
+        data: dt,
+        elLink: infoModal && infoModal.elLink,
+        elLinha: infoModal && infoModal.elLinha,
+        lido: true
+      });
+      entregar(textoModal, 'pdf', {
+        url: metaM && metaM.url,
+        rotulo: montarRotuloFonte(metaM, 'pdf'),
+        elLinha: infoModal && infoModal.elLinha
+      });
+      agendarUI();
+    };
+    documentosAcessiveis().forEach((dItem) => {
+      try {
+        dItem.__izanagiOnTextoModal = onTextoModal;
+        adapterAtivo.lerAnexosInterativos(dItem, !!forcar);
+      } catch (e) {}
+    });
+  }
+
   function lerAnexosDaPagina(limite, pularInterativos) {
     const todos = coletarAnexos();
     const elegiveis = todos
@@ -2349,10 +2379,8 @@
     const ignorados = todos.filter((a) => a.sensivel).length;
     ui.ignorados = opts.incluirIntimacoes ? 0 : ignorados;
     lote.forEach((a) => lerAnexo(a.url, 0, a.meta).then(agendarUI));
-    if (!pularInterativos && limite > 0 && adapterAtivo && typeof adapterAtivo.lerAnexosInterativos === 'function') {
-      documentosAcessiveis().forEach((dItem) => {
-        try { adapterAtivo.lerAnexosInterativos(dItem, false); } catch (e) {}
-      });
+    if (!pularInterativos && limite > 0) {
+      dispararInterativos(false);
     }
     agendarUI();
   }
@@ -2450,11 +2478,7 @@
           lerAnexo(uLimpa, 0, metaAssinada);
         }
       }
-      if (adapterAtivo && typeof adapterAtivo.lerAnexosInterativos === 'function') {
-        documentosAcessiveis().forEach((dItem) => {
-          try { adapterAtivo.lerAnexosInterativos(dItem, true); } catch (e) {}
-        });
-      }
+      dispararInterativos(true);
       repassarAosFrames('RESCAN');
     }
   }
@@ -3342,7 +3366,8 @@
     const logRede = diagMain.log || [];
     const gqlLog = diagMain.gql || [];
 
-    const interativos = document.querySelectorAll('em.fa-file-pdf-o, i.fa-file-pdf-o, mat-icon, [role="button"], a[href="javascript:void(0)"], a[href="javascript://nop/"], #TabelaArquivos a[onclick], #TabelaArquivos img[onclick], #TabelaArquivos i[onclick], #TabelaArquivos span[onclick], #TabelaArquivos button, #TabelaArquivos input[type="image"], #TabelaArquivos i.fa').length;
+    const SEL_INTERATIVOS_DIAG = 'em.fa-file-pdf-o, i.fa-file-pdf-o, mat-icon, [role="button"], a[href="javascript:void(0)"], a[href="javascript://nop/"], #TabelaArquivos a[onclick], #TabelaArquivos img[onclick], #TabelaArquivos i[onclick], #TabelaArquivos span[onclick], #TabelaArquivos button, #TabelaArquivos input[type="image"], #TabelaArquivos i.fa';
+    const interativos = docs.reduce((acc, dItem) => acc + (dItem && dItem.querySelectorAll ? dItem.querySelectorAll(SEL_INTERATIVOS_DIAG).length : 0), 0);
     const totalCampos = P.TIPOS.reduce((acc, t) => acc + P.listar(repo, t).length, 0);
 
     const linhas = [
@@ -3762,6 +3787,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.11', [
+        'TJRJ (Consulta Processual): agora lê e extrai automaticamente o texto completo dos modais "Ver Íntegra Do(A) Sentença / Decisão / Audiência (Original)" antes de fechá-los (alimentando Parser, Velvet 3.1, Busca e selo 📄✓ na tela), sem fechar modais pré-existentes como "Todos Os Movimentos".',
+        'TJRJ: removido falso anexo do próprio iframe (/consultaprocessual/) e corrigida a contagem de gatilhos interativos no Diagnóstico em portais com iframe.'
+      ]],
       ['4.7.10', [
         'Projudi TJGO (#TabelaArquivos): bloqueado definitivamente "Navegação de Arquivo" (BuscaProcesso?PassoBusca= em onclick ou href), corrigido o filtro de colspan que pulava linhas de movimentação na auto-expansão, e ampliado o detector interativo para ícones FontAwesome (fa-plus/fa-folder/fa-paperclip/fa-file/fa-chevron-down) e chamadas AJAX de MovimentacaoArquivo.',
         'Diagnóstico aprimorado: prioriza gatilhos reais dentro das tabelas de movimentações (#TabelaArquivos/#mov1Grau) e filtra menus laterais/links institucionais na amostra.'

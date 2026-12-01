@@ -1838,14 +1838,16 @@
             try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: true }, tgtOrigin); } catch (e) {}
             let idx = 0;
 
-            const fecharModalAberto = () => {
-              const botoesFechar = Array.from(doc.querySelectorAll('.modal.show button, .modal[style*="block"] button, .modal.show .close, .p-dialog .p-dialog-header-close, .p-dialog button, .mat-dialog-container button, [role="dialog"] button')).filter((b) => {
+            const acharModaisVisiveis = () => Array.from(doc.querySelectorAll('.p-dialog, .modal.show, .modal[style*="block"], .mat-dialog-container, [role="dialog"]')).filter((m) => m && m.offsetParent !== null && !m.closest('#izanagi-panel'));
+
+            const fecharModalEspecifico = (modalEl) => {
+              if (!modalEl || !modalEl.isConnected) return;
+              const botoesFechar = Array.from(modalEl.querySelectorAll('.p-dialog-header-close, .close, .btn-close, button')).filter((b) => {
                 if (b.offsetParent === null || b.closest('#izanagi-panel')) return false;
-                if (b.classList.contains('p-dialog-header-close')) return true;
+                if (b.classList.contains('p-dialog-header-close') || b.classList.contains('close') || b.classList.contains('btn-close')) return true;
                 const t = compactar(textoDe(b) || b.getAttribute('aria-label') || '');
                 return /^(?:fechar|close|×|x)$/i.test(t);
               });
-              // Clica no último botão "Fechar" visível (correspondente ao modal ativo no topo)
               const btnFechar = botoesFechar[botoesFechar.length - 1];
               if (btnFechar) clicarSeguro(btnFechar, win);
             };
@@ -1881,25 +1883,50 @@
                 const txtLinha = linhaMov ? compactar(textoDe(linhaMov)).slice(0, 140) : '';
                 const mData = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(txtLinha);
                 const mIntegra = /ver\s+[íi]ntegra\s+(?:do\(a\)\s+)?(.+?)(?:\s*\((?:original|simplificad[oa])\))?$/i.exec(compactar(textoDe(alvo)));
-                doc.__izanagiTjrjAtoAtual = {
+                const ctxAto = {
                   titulo: mIntegra ? mIntegra[1].trim() : 'Ato Assinado Digitalmente',
                   data: mData ? mData[1] : null,
                   elLink: alvo,
                   elLinha: linhaMov,
                   ts: Date.now()
                 };
+                doc.__izanagiTjrjAtoAtual = ctxAto;
 
+                const modaisAntes = new Set(acharModaisVisiveis());
                 clicarSeguro(alvo, win);
 
-                setTimeout(() => {
+                const tInicio = Date.now();
+                const maxEspera = mIntegra ? 1800 : 750;
+                const aguardarEExtrairModal = () => {
                   try {
                     if (!docVivo(doc, gen)) { abrirProximoAto(); return; }
-                    fecharModalAberto();
-                    setTimeout(abrirProximoAto, 300);
+                    const novosModais = acharModaisVisiveis().filter((m) => !modaisAntes.has(m));
+                    const modalNovo = novosModais[novosModais.length - 1] || null;
+                    if (modalNovo) {
+                      const corpoModal = modalNovo.querySelector('.p-dialog-content, .modal-body, .mat-dialog-content') || modalNovo;
+                      const txtModal = compactar(textoDe(corpoModal));
+                      const aindaCarregando = !txtModal || txtModal.length < 25 || /^(?:carregando|aguarde|loading)\b/i.test(txtModal);
+                      if (aindaCarregando && (Date.now() - tInicio) < maxEspera) {
+                        setTimeout(aguardarEExtrairModal, 150);
+                        return;
+                      }
+                      if (txtModal && txtModal.length >= 25 && typeof doc.__izanagiOnTextoModal === 'function') {
+                        try { doc.__izanagiOnTextoModal(txtModal, ctxAto); } catch (e) {}
+                      }
+                      fecharModalEspecifico(modalNovo);
+                      setTimeout(abrirProximoAto, 260);
+                      return;
+                    }
+                    if ((Date.now() - tInicio) < maxEspera) {
+                      setTimeout(aguardarEExtrairModal, 150);
+                      return;
+                    }
+                    setTimeout(abrirProximoAto, 220);
                   } catch (e) {
                     encerrarTjrjAtos();
                   }
-                }, 850);
+                };
+                setTimeout(aguardarEExtrairModal, 220);
               } catch (e) {
                 encerrarTjrjAtos();
               }
@@ -1931,9 +1958,10 @@
       'a[onclick*="visualizar"]',
       'a[onclick*="ato"]',
       'a[onclick*="documento"]',
-      'iframe[src]'
+      'iframe[src*=".pdf"]'
     ],
     extrairUrlDeElemento(el, loc) {
+      if (el.tagName === 'IFRAME' && /\/consultaprocessual\/?(?:$|[?#])/i.test(el.getAttribute('src') || '')) return false;
       const attrs = ['data-url', 'data-href', 'onclick', 'href'];
       for (const attr of attrs) {
         const val = (el.getAttribute(attr) || '').trim();
