@@ -62,6 +62,12 @@
   border: 1px solid #00e5ff !important;
   box-shadow: 1.5px 1.5px 0 #0c0d12 !important;
 }
+.izanagi-doc-vazio {
+  background: #181c28 !important;
+  color: #94a3b8 !important;
+  border: 1px solid #475569 !important;
+  box-shadow: 1.5px 1.5px 0 #0c0d12 !important;
+}
 .izanagi-doc-achado {
   background: #ffe600 !important;
   color: #0c0d12 !important;

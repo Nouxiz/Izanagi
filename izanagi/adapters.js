@@ -740,15 +740,21 @@
       if (/\/login\.seam(?:$|[?#])/i.test(urlFinal || '')) {
         return { urls: [], ignorarTextoHtml: true };
       }
+      // Nunca resolve links relativos de HTML arquivado em bucket cloud (GCS/S3) como se fosse um servidor PJe vivo (gera 403 em storage.googleapis.com/pje/...)
+      if (/^https?:\/\/(?:storage\.googleapis\.com|[^/]*s3[^/]*\.amazonaws\.com)\//i.test(urlFinal || urlOriginal || '')) {
+        return null;
+      }
       let pathFinal = '';
       try { pathFinal = new URL(urlFinal).pathname; } catch (e) {}
       const urls = [];
       const adicionarPje = (rawU) => {
         if (!rawU || /^(?:about:|javascript:|#)/i.test(rawU) || IGNORAR_LINK.test(rawU)) return;
         if (/\.(?:gif|png|jpe?g|svg|css|js|ico)(?:[?#]|$)/i.test(rawU)) return;
+        if (/(?:assinaDocumento|lembretes|visualizarExpediente)\.seam/i.test(rawU)) return;
         try {
           const parsed = new URL(rawU.replace(/&amp;/g, '&'), urlFinal);
           if (/\/login\.seam/i.test(parsed.pathname)) return;
+          if (/^(?:storage\.googleapis\.com|[^/]*s3[^/]*\.amazonaws\.com)$/i.test(parsed.hostname) && /^\/pje\//i.test(parsed.pathname)) return;
           // Evita resolver action="" / "documentoSemLoginHTML.seam" sem parâmetros ?ca= (gera fetch 45KB vazio)
           if (pathFinal && parsed.pathname === pathFinal && !parsed.search) return;
           urls.push(parsed.href);
@@ -2669,8 +2675,12 @@
   }
 
   async function resolverHtmlPorAdapter(ctx) {
-    // Tenta primeiro o adapter ativo; nos fallbacks usa apenas os motores estruturais (evita que portais específicos capturem iframes genéricos de outros tribunais)
-    const ordem = [ctx.adapter, AdapterESAJ, AdapterPJe, AdapterEproc, AdapterSEEU, AdapterProjudi].filter(Boolean);
+    // Em arquivos HTML hospedados em cloud storage (GCS/S3 do Jusbrasil/Juspro), não faz fallback para adapters de tribunais
+    // (evita resolver links relativos "/pje/..." ou "/cpopg/..." contra storage.googleapis.com e gerar dezenas de HTTP 403)
+    const ehCloudStorage = /^https?:\/\/(?:storage\.googleapis\.com|[^/]*s3[^/]*\.amazonaws\.com)\//i.test((ctx && (ctx.urlFinal || ctx.urlOriginal)) || '');
+    const ordem = ehCloudStorage
+      ? [ctx.adapter].filter(Boolean)
+      : [ctx.adapter, AdapterESAJ, AdapterPJe, AdapterEproc, AdapterSEEU, AdapterProjudi].filter(Boolean);
     const vistos = new Set();
     for (const ad of ordem) {
       if (vistos.has(ad.id) || typeof ad.resolverHtmlIntermediario !== 'function') continue;

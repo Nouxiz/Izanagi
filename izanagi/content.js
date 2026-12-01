@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.12'; } catch (e) { return '4.7.12'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.13'; } catch (e) { return '4.7.13'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -359,6 +359,28 @@
         } catch (e) {}
       });
     }
+    // No Jusbrasil BGC, os cards são <div role="button"> sem href com o hash GCS; localiza pelo título/data oficiais quando ainda não vinculado
+    if (candidatos.size === 0 && adapterAtivo && adapterAtivo.id === 'jusbrasil' && d.titulo && d.titulo.length >= 4 && !/^(?:Documento|Anexo PDF|Peça \/ Documento|Ato \/ Documento Aberto|Anexo do Processo|Anexo Jusbrasil)$/i.test(d.titulo)) {
+      const titNorm = P.normalizar(d.titulo);
+      const parteEsp = titNorm.includes(' - ') ? titNorm.split(' - ').slice(1).join(' - ').trim() : titNorm;
+      const cardsJb = Array.from(document.querySelectorAll('[role="button"]'));
+      for (const cJb of cardsJb) {
+        if (!cJb || !cJb.isConnected || cJb.offsetParent === null || ehNosso(cJb)) continue;
+        if (cJb.closest('header, nav, footer')) continue;
+        if (cJb.__jrBadge && cJb.__jrBadge.isConnected && cJb.__jrBadge.__jrDoc && cJb.__jrBadge.__jrDoc !== d) continue;
+        const txCard = compactar(textoDe(cJb));
+        if (txCard.length < 6 || txCard.length > 350) continue;
+        const txNorm = P.normalizar(txCard);
+        const bateTit = txNorm.includes(titNorm) || (parteEsp.length >= 6 && txNorm.includes(parteEsp));
+        if (!bateTit) continue;
+        if (d.data && /\b\d{2}\/\d{2}\/\d{4}\b/.test(txCard) && !txCard.includes(d.data)) continue;
+        candidatos.add(cJb);
+        d.elLink = cJb;
+        if (!d.elLinha || !d.elLinha.isConnected) d.elLinha = cJb;
+        if (d.elLinks) d.elLinks.add(cJb);
+        break;
+      }
+    }
 
     // Agrupa por linha da tabela (<tr> ou container da movimentação) para garantir 1 único badge por linha!
     const porLinha = new Map();
@@ -414,17 +436,33 @@
       if (qtd > 0) {
         badge.className = 'izanagi-doc-tag izanagi-doc-achado';
         const resumoAchados = Array.from(d.achados).slice(0, 4).join(', ');
-        badge.textContent = `📄✓ ${qtd} dado(s) (${resumoAchados})`;
-        badge.title = `Extraído desta carta/anexo: ${Array.from(d.achados).join(' | ')}\n(Clique para abrir o documento)`;
+        const sufixoOcr = (d.escaneado && !d.ocrLido) ? ' · +OCR' : '';
+        badge.textContent = `📄✓ ${qtd} dado(s) (${resumoAchados})${sufixoOcr}`;
+        badge.title = `Extraído desta carta/anexo: ${Array.from(d.achados).join(' | ')}` + (sufixoOcr ? '\n(Também possui páginas em imagem — use 🔍 OCR no painel)' : '\n(Clique para abrir o documento)');
       } else if (d.escaneado && !d.ocrLido) {
         badge.className = 'izanagi-doc-tag izanagi-doc-lido';
-        badge.textContent = '📄⚠️ PDF escaneado (sem texto)';
+        badge.textContent = d.lido ? '📄✓ Lido · 🖼️ pág. escaneada (OCR)' : '📄⚠️ PDF escaneado (usar OCR)';
         badge.title = 'Este PDF possui páginas digitalizadas em imagem. Use o botão 🔍 OCR no painel do Izanagi para extrair o texto.';
-      } else if (d.lido) {
+      } else if (d.lido && d.velvetAchado) {
         badge.className = 'izanagi-doc-tag izanagi-doc-lido';
-        badge.textContent = '📄✓ PDF lido';
-        badge.title = 'Documento lido pelo Izanagi (nenhum dado novo além dos já extraídos). Clique para abrir.';
+        badge.textContent = '📄✓ PDF lido · Velvet';
+        badge.title = 'Documento lido pelo Izanagi (informação jurídica extraída na aba Velvet; sem dados cadastrais). Clique para abrir.';
+      } else if (d.lido) {
+        badge.className = 'izanagi-doc-tag izanagi-doc-vazio';
+        badge.textContent = '📄✓ PDF lido · sem dados';
+        badge.title = 'Documento lido normalmente pelo Izanagi, mas não continha dados cadastrais nem informações novas para extrair. Clique para abrir.';
       }
+    }
+  }
+
+  function reaplicarBadgesPendentes() {
+    if (!IS_TOP || !adapterAtivo || adapterAtivo.id !== 'jusbrasil') return;
+    const vistosDoc = new Set();
+    for (const d of docMeta.values()) {
+      if (!d || vistosDoc.has(d) || (!d.lido && !d.escaneado)) continue;
+      vistosDoc.add(d);
+      const temBadgeVivo = !!(d.elLink && d.elLink.isConnected && d.elLink.__jrBadge && d.elLink.__jrBadge.isConnected);
+      if (!temBadgeVivo) atualizarBadgeNaPagina(d);
     }
   }
 
@@ -582,6 +620,10 @@
         }
       }
       if (!r.motivo && !r.decisoes.length && !r.apensos.length && !r.juizo && !(r.outrosProcessos && r.outrosProcessos.length) && !r.alertas.length) return;
+      if (d && (tipo === 'pdf' || tipo === 'anexo') && (r.motivo || r.decisoes.length || r.juizo || r.apensos.length)) {
+        d.velvetAchado = true;
+        atualizarBadgeNaPagina(d);
+      }
       const chave = (fonte.cdDoc || fonte.pdfUrl || fonte.url || fonte.rotulo || tipo) + '|' + P.hashTexto(texto);
       escDocs.set(chave, { fonte, r, data: (d && d.data) || r.data || '' });
       escVer++;
@@ -2641,9 +2683,10 @@
         const cdPop = extrairCdDoc(d.url);
         const existentePop = obterMetaDoc(d.url, cdPop);
         const ctxAtivo = document.__izanagiJbDocAtual || document.__izanagiPjeDocAtual || document.__izanagiTjpaDocAtual || document.__izanagiTjrjAtoAtual || null;
-        // Se já temos título oficial do catálogo para este hash, nunca sobrescreve com título de outro card!
+        // Se já temos título oficial do catálogo para este hash, preserva título/data mas ainda vincula elLink/elLinha do card clicado para colar o selo!
+        const ctxPopFresco = !!(ctxAtivo && (!ctxAtivo.ts || (Date.now() - ctxAtivo.ts < 3000)));
         const infoPop = (existentePop && existentePop.tituloOficial)
-          ? { url: d.url, pdfUrl: d.url, cdDoc: cdPop }
+          ? { url: d.url, pdfUrl: d.url, cdDoc: cdPop, elLink: ctxPopFresco ? ctxAtivo.elLink : null, elLinha: ctxPopFresco ? ctxAtivo.elLinha : null }
           : Object.assign({ url: d.url, pdfUrl: d.url, cdDoc: cdPop, titulo: /\/processo_publico\/pdf/i.test(d.url) ? 'Processo Público (PDF)' : 'Ato / Documento Aberto' }, ctxAtivo || {});
         const metaPop = registrarMetaDoc(infoPop);
         lerAnexo(d.url, 0, metaPop).then(agendarUI);
@@ -2807,7 +2850,8 @@
           const ehJbOuJp = adapterAtivo && (adapterAtivo.id === 'jusbrasil' || adapterAtivo.id === 'juspro');
           const ehSoSignedUrl = gqlOps.length > 0 && gqlOps.every((op) => /signedurl/i.test(op));
           const ehCatalogoAnexos = gqlOps.some((op) => /attachments/i.test(op)) || /"cproLawsuitAttachment|"attachments"\s*:\s*\{/i.test(d.texto || '');
-          const ehOpIgnorada = gqlOps.length > 0 && gqlOps.every((op) => /^(?:SessionCheck|Search|Autocomplete|Notification|User|Account|Profile|Candidate|Person|BackgroundCheck|LawsuitsBy|RelatedLawsuits)/i.test(op));
+          const ehOpIgnorada = (gqlOps.length > 0 && gqlOps.every((op) => /^(?:SessionCheck|Search|Autocomplete|Notification|User|Account|Profile|Candidate|Person|BackgroundCheck|LawsuitsBy|RelatedLawsuits|TopbarAccountSwitcher)/i.test(op)))
+            || (gqlOps.includes('DocumentModalQuery') && /"documentByNumericID"|"artifact"\s*:\s*"JURISPRUDENCIA"/i.test(d.texto || ''));
 
           if (ehOpIgnorada) return;
           if (ehCatalogoAnexos) indexarCatalogoAnexosJson(d.texto);
@@ -2838,10 +2882,11 @@
                 for (const uLimpa of urlsPdfJson) {
                   const cdU = extrairCdDoc(uLimpa);
                   const exU = obterMetaDoc(uLimpa, cdU);
-                  // Se o catálogo oficial já conhece esse hash, mantém o título oficial (nunca troca com outro card!)
+                  // Se o catálogo oficial já conhece esse hash, mantém o título/data oficiais mas vincula elLink/elLinha do card clicado para exibir o selo na página!
+                  const jbCtxFresco = !!(jbDocCtx && (Date.now() - (jbDocCtx.ts || 0) < 2500));
                   const infoAssinada = (exU && exU.tituloOficial)
-                    ? { url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU }
-                    : (jbDocCtx && (Date.now() - (jbDocCtx.ts || 0) < 2500))
+                    ? { url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU, elLink: jbCtxFresco ? jbDocCtx.elLink : null, elLinha: jbCtxFresco ? jbDocCtx.elLinha : null }
+                    : jbCtxFresco
                       ? Object.assign({ url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU }, jbDocCtx)
                       : { url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU, titulo: 'Peça / Documento' };
                   const metaAssinada = registrarMetaDoc(infoAssinada);
@@ -3028,6 +3073,7 @@
     });
     coletarMovimentacoes();
     if (opts.autoAnexos && !EH_TRABALHISTA) lerAnexosDaPagina(MAX_AUTO);
+    reaplicarBadgesPendentes();
   }
 
   // ---------------------------------------------------------------- busca
@@ -3788,6 +3834,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.13', [
+        'Selos embaixo dos PDFs (Jusbrasil BGC e portais): corrigido o bug onde cards vindos de LoadMoreAttachmentsByLawsuit (título oficial) ficavam sem o selo na tela por não vincular o elemento do card, adicionada re-aplicação automática quando o React recria a lista, e sinalização explícita de cada estado: "📄✓ N dado(s)", "📄✓ PDF lido · Velvet", "📄✓ PDF lido · sem dados" e "📄✓ Lido · 🖼️ pág. escaneada (OCR)".',
+        'Jusbrasil BGC (anexos HTML do PJe): eliminadas falhas HTTP 403 em storage.googleapis.com/pje/... (não tenta mais resolver links relativos do PJe dentro de HTML arquivado em bucket GCS/S3) e filtrados modais de jurisprudência (DocumentModalQuery).'
+      ]],
       ['4.7.12', [
         'TJRJ (Modais PrimeNG): corrigida a detecção de visibilidade de modais com position:fixed (.p-dialog / [role="dialog"] tinham offsetParent === null no Chrome) — agora lê de fato a íntegra de "Ver Íntegra Do(A) Sentença / Decisão / Audiência (Original)" tanto no iframe quanto na janela principal, e fecha o modal corretamente.',
         'TJRJ (iframe raiz): bloqueado o falso anexo do <iframe src="/consultaprocessual/"> no coletor de iframes quando a URL da página possui #hash.'
