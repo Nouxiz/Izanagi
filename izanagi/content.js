@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.11'; } catch (e) { return '4.7.11'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.12'; } catch (e) { return '4.7.12'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -2279,9 +2279,10 @@
         if (!u || /^(about:|javascript:|blob:|data:)/i.test(u) || ESTATICO.test(u) || IGNORAR_URL_INSTITUCIONAL.test(u)) return;
         try {
           const absObj = new URL(u, locItem.href);
-          // Ignora iframes raiz ou apps SPA cross-origin de tribunais (ex.: consulta.tjrs.jus.br/consulta-processual/, TJPA) que já têm content script próprio injetado
+          // Ignora iframes apontando para a mesma página (ex.: TJRJ /consultaprocessual/ sem #hash) ou raiz sem query
           if ((absObj.pathname === '/' || absObj.pathname === '') && !absObj.search) return;
-          if (absObj.origin !== locItem.origin && /\.jus\.br$/i.test(absObj.hostname) && /consulta-?processual|consultapublica|projudi|esaj|pje|eproc|seeu/i.test(absObj.hostname + absObj.pathname)) return;
+          if (absObj.origin + absObj.pathname === locItem.origin + locItem.pathname && !absObj.search) return;
+          if (el.tagName === 'IFRAME' && /\.jus\.br$/i.test(absObj.hostname) && !/\.pdf(?:$|[?#])/i.test(absObj.pathname) && /consulta-?processual|consultapublica|projudi|esaj|pje|eproc|seeu/i.test(absObj.hostname + absObj.pathname)) return;
           const abs = absObj.href;
           if (!ehUrlPermitidaRede(abs) || IGNORAR_URL_INSTITUCIONAL.test(abs)) return;
           if (abs !== locItem.href && !mapa.has(abs)) mapa.set(abs, { url: abs, sensivel: ehSensivel(abs), meta: null });
@@ -3787,6 +3788,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.12', [
+        'TJRJ (Modais PrimeNG): corrigida a detecção de visibilidade de modais com position:fixed (.p-dialog / [role="dialog"] tinham offsetParent === null no Chrome) — agora lê de fato a íntegra de "Ver Íntegra Do(A) Sentença / Decisão / Audiência (Original)" tanto no iframe quanto na janela principal, e fecha o modal corretamente.',
+        'TJRJ (iframe raiz): bloqueado o falso anexo do <iframe src="/consultaprocessual/"> no coletor de iframes quando a URL da página possui #hash.'
+      ]],
       ['4.7.11', [
         'TJRJ (Consulta Processual): agora lê e extrai automaticamente o texto completo dos modais "Ver Íntegra Do(A) Sentença / Decisão / Audiência (Original)" antes de fechá-los (alimentando Parser, Velvet 3.1, Busca e selo 📄✓ na tela), sem fechar modais pré-existentes como "Todos Os Movimentos".',
         'TJRJ: removido falso anexo do próprio iframe (/consultaprocessual/) e corrigida a contagem de gatilhos interativos no Diagnóstico em portais com iframe.'

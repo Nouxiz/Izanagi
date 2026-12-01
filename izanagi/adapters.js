@@ -1838,18 +1838,48 @@
             try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: true }, tgtOrigin); } catch (e) {}
             let idx = 0;
 
-            const acharModaisVisiveis = () => Array.from(doc.querySelectorAll('.p-dialog, .modal.show, .modal[style*="block"], .mat-dialog-container, [role="dialog"]')).filter((m) => m && m.offsetParent !== null && !m.closest('#izanagi-panel'));
+            const estaVisivel = (el) => {
+              if (!el || !el.isConnected || el.closest('#izanagi-panel')) return false;
+              try {
+                const wEl = (el.ownerDocument && el.ownerDocument.defaultView) || win;
+                const st = wEl && typeof wEl.getComputedStyle === 'function' ? wEl.getComputedStyle(el) : null;
+                if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
+                if (typeof el.getBoundingClientRect === 'function') {
+                  const r = el.getBoundingClientRect();
+                  return r.width > 0 && r.height > 0;
+                }
+              } catch (e) {}
+              return el.offsetParent !== null;
+            };
+
+            const docsModal = [doc];
+            try {
+              if (win && win.top && win.top.document && win.top.document !== doc) docsModal.push(win.top.document);
+            } catch (e) {}
+
+            const acharModaisVisiveis = () => {
+              const out = [];
+              for (const dM of docsModal) {
+                try {
+                  dM.querySelectorAll('.p-dialog, .modal.show, .modal[style*="block"], .mat-dialog-container, ngb-modal-window, [role="dialog"]').forEach((m) => {
+                    if (estaVisivel(m) && !out.includes(m)) out.push(m);
+                  });
+                } catch (e) {}
+              }
+              return out;
+            };
 
             const fecharModalEspecifico = (modalEl) => {
               if (!modalEl || !modalEl.isConnected) return;
+              const wM = (modalEl.ownerDocument && modalEl.ownerDocument.defaultView) || win;
               const botoesFechar = Array.from(modalEl.querySelectorAll('.p-dialog-header-close, .close, .btn-close, button')).filter((b) => {
-                if (b.offsetParent === null || b.closest('#izanagi-panel')) return false;
+                if (!estaVisivel(b)) return false;
                 if (b.classList.contains('p-dialog-header-close') || b.classList.contains('close') || b.classList.contains('btn-close')) return true;
                 const t = compactar(textoDe(b) || b.getAttribute('aria-label') || '');
                 return /^(?:fechar|close|×|x)$/i.test(t);
               });
               const btnFechar = botoesFechar[botoesFechar.length - 1];
-              if (btnFechar) clicarSeguro(btnFechar, win);
+              if (btnFechar) clicarSeguro(btnFechar, wM);
             };
 
             const encerrarTjrjAtos = () => {
