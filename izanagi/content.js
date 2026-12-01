@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.13'; } catch (e) { return '4.7.13'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.14'; } catch (e) { return '4.7.14'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -1866,7 +1866,7 @@
 
   async function baixar(url, diagErro) {
     if (sessaoAbort.signal.aborted) return null;
-    if (!ehUrlPermitidaRede(url) || IGNORAR_URL_INSTITUCIONAL.test(url) || (/BuscaProcesso\?/i.test(url) && /[?&]PassoBusca=/i.test(url) && !/[?&]Id_MovimentacaoArquivo=/i.test(url))) {
+    if (!ehUrlPermitidaRede(url) || IGNORAR_URL_INSTITUCIONAL.test(url) || (/BuscaProcesso\?/i.test(url) && ((/[?&]PassoBusca=/i.test(url) && !/[?&]Id_MovimentacaoArquivo=/i.test(url)) || /[?&](?:acessibilidade|recibo|CodigoVerificacao)=/i.test(url)))) {
       if (diagErro) diagErro.motivo = 'bloqueada';
       return null;
     }
@@ -2897,7 +2897,7 @@
           }
 
           // SignedUrl e lista pura de anexos são metadados de URL — não devem poluir textosLidos nem extrair dados cadastrais
-          if (ehSoSignedUrl || (gqlOps.length > 0 && gqlOps.every((op) => /attachments|signedurl/i.test(op)))) {
+          if (ehSoSignedUrl || (gqlOps.length > 0 && gqlOps.every((op) => /attachments|signedurl/i.test(op))) || /MovimentacaoArquivo\?[^#]*AJAX=ajax/i.test(d.url || '')) {
             return;
           }
 
@@ -3834,6 +3834,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.14', [
+        'Projudi TJGO (#TabelaArquivos): auto-expansão real dos botões go-bottom.png (buscarArquivosMovimentacaoJSON) via ponte MAIN-world (PROJUDI_EXP_MOV no interceptor.js), abrindo automaticamente as movimentações com arquivos sem depender de clique manual e sem avisos de CSP.',
+        'Projudi TJGO: removidos os 3 links duplicados por arquivo (&acessibilidade=, &CodigoVerificacao=, &recibo=), baixando 1x cada documento real (online.html / ementa.html / relatorio_voto_acordao.html / PDF) e sem poluir textosLidos com o JSON de listagem MovimentacaoArquivo?AJAX=ajax.'
+      ]],
       ['4.7.13', [
         'Selos embaixo dos PDFs (Jusbrasil BGC e portais): corrigido o bug onde cards vindos de LoadMoreAttachmentsByLawsuit (título oficial) ficavam sem o selo na tela por não vincular o elemento do card, adicionada re-aplicação automática quando o React recria a lista, e sinalização explícita de cada estado: "📄✓ N dado(s)", "📄✓ PDF lido · Velvet", "📄✓ PDF lido · sem dados" e "📄✓ Lido · 🖼️ pág. escaneada (OCR)".',
         'Jusbrasil BGC (anexos HTML do PJe): eliminadas falhas HTTP 403 em storage.googleapis.com/pje/... (não tenta mais resolver links relativos do PJe dentro de HTML arquivado em bucket GCS/S3) e filtrados modais de jurisprudência (DocumentModalQuery).'

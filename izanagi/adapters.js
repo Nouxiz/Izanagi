@@ -999,18 +999,18 @@
               const icCls = icEl ? (icEl.getAttribute('class') || '').toString() : '';
               const metaStr = (cls + ' ' + icCls + ' ' + idEl + ' ' + title + ' ' + imgSrc + ' ' + imgAlt + ' ' + txt).toLowerCase();
 
-              // Nunca clicar em ícones já abertos (menos/recolher) nem em botões de info/ajuda/copiar/navegação
-              if (/(?:menos|minus|recolh|collaps|fechar|close|excluir|lixeira|invalido|copiar|clipboard|imprimir|print|voltar|ajuda|help|mais\s+informa|detalh|chevron-up|caret-up|angle-up|navega[çc][aã]o\s+de\s+arquivo)/.test(metaStr)) continue;
-              if (/copyToClipboard|onClickGo|realcar|displayRow|PassoBusca|ProcessoParte|SessaoVirtual/i.test(jsCall + ' ' + hr)) continue;
+              // Nunca clicar em ícones já abertos (menos/recolher) nem em botões de info/ajuda/copiar/navegação/acessibilidade/verificação
+              if (/(?:menos|minus|recolh|collaps|fechar|close|excluir|lixeira|invalido|copiar|clipboard|imprimir|print|voltar|ajuda|help|mais\s+informa|detalh|chevron-up|caret-up|angle-up|navega[çc][aã]o\s+de\s+arquivo|acessibilidade|fa-file-circle-check|fa-universal)/.test(metaStr)) continue;
+              if (/copyToClipboard|onClickGo|realcar|displayRow|PassoBusca|ProcessoParte|SessaoVirtual|window\.open|acessibilidade=|CodigoVerificacao=|recibo=/i.test(jsCall + ' ' + hr)) continue;
 
               const ehJsNop = /^javascript:\/\/nop\/?$/i.test(hr);
               const ehJsVazio = /^(?:javascript:void\(0\);?|#)$/i.test(hr);
-              const ehIconeMais = /(?:^|[/_\-\s])(?:mais|plus|expand|abrir_?arq|ver_?arq|i_?mais|icon_?plus|fa-plus(?:-[a-z]+)?|fa-folder(?:-[a-z]+)?|fa-paperclip|fa-file(?:-[a-z]+)?|fa-chevron-down|fa-caret-down|fa-angle(?:-double)?-down|fa-search-plus)(?:[/_\-\s.]|$)/i.test(imgSrc + ' ' + imgAlt + ' ' + cls + ' ' + icCls + ' ' + idEl + ' ' + title)
+              const ehIconeMais = /(?:^|[/_\-\s])(?:mais|plus|expand|go-bottom|abrir_?arq|ver_?arq|i_?mais|icon_?plus|fa-plus(?:-[a-z]+)?|fa-folder(?:-[a-z]+)?|fa-paperclip|fa-file(?:-[a-z]+)?|fa-chevron-down|fa-caret-down|fa-angle(?:-double)?-down|fa-search-plus)(?:[/_\-\s.]|$)/i.test(imgSrc + ' ' + imgAlt + ' ' + cls + ' ' + icCls + ' ' + idEl + ' ' + title)
                 || /^\[\+\]$|^\+$/.test(txt);
               const ehExpandirArq = /(?:expandir|exibir|mostrar|ver|visualizar|abrir|listar|carregar)\s+(?:os\s+)?(?:arquivos|documentos|anexos|pe[çc]as|movimenta)|\barquivos?\s+da\s+movimenta|\banexos?\s+da\s+movimenta/i.test(title + ' ' + imgAlt + ' ' + txt);
-              const ehChamadaArqProjudi = /(?:MovimentacaoArquivo|Id_Movimentacao|listarArq|carregarArq|buscarArq|exibirArq|mostrarArq|abrirArq|verArq|expandirMov|mostraOculta|exibeOculta|ajax)/i.test(jsCall);
+              const ehChamadaArqProjudi = /(?:buscarArquivosMovimentacaoJSON|MovimentacaoArquivo|Id_Movimentacao|listarArq|carregarArq|buscarArq|exibirArq|mostrarArq|abrirArq|verArq|expandirMov|mostraOculta|exibeOculta|ajax)/i.test(jsCall);
 
-              // No TJPR (Projudi v25), o botão `+` é `<a href="javascript://nop/">`; no TJGO (#TabelaArquivos) pode usar ícone FontAwesome ou onclick AJAX MovimentacaoArquivo
+              // No TJPR (Projudi v25), o botão `+` é `<a href="javascript://nop/">`; no TJGO (#TabelaArquivos) usa `<a href="javascript:buscarArquivosMovimentacaoJSON(...)"><img src="...go-bottom.png">`
               if (!(ehJsNop || ehIconeMais || ehExpandirArq || ehChamadaArqProjudi || (ehJsVazio && (img || icEl || /expand|arquiv|mov/i.test(oc + ' ' + cls + ' ' + icCls + ' ' + idEl))))) {
                 continue;
               }
@@ -1063,9 +1063,26 @@
               elLinha: tr
             };
 
-            clicarSeguro(el, win);
+            const hrEl = (el.getAttribute('href') || '').trim();
+            const ocEl = (el.getAttribute('onclick') || '').trim();
+            const mBuscarJson = /buscarArquivosMovimentacaoJSON\s*\(([^)]+)\)/i.exec(ocEl + ' ' + hrEl);
+            let intervaloProx = 240;
+            if (mBuscarJson) {
+              const argsJson = [];
+              const reArg = /['"]([^'"]*)['"]/g;
+              let ma;
+              while ((ma = reArg.exec(mBuscarJson[1])) && argsJson.length < 5) argsJson.push(ma[1]);
+              if (argsJson.length > 0) {
+                try { win.postMessage({ __izanagi: true, tipo: 'PROJUDI_EXP_MOV', args: argsJson }, originSeguro(win)); } catch (e) {}
+                intervaloProx = 380;
+              } else {
+                clicarSeguro(el, win);
+              }
+            } else {
+              clicarSeguro(el, win);
+            }
 
-            setTimeout(expandirProximo, 240);
+            setTimeout(expandirProximo, intervaloProx);
           } catch (e) {
             if ((doc.__izanagiGen || 0) === gen) {
               doc.__izanagiProjudiLendo = false;
@@ -1122,7 +1139,10 @@
     extrairUrlDeElemento(el, loc) {
       const hr = (el.getAttribute('href') || '').trim();
       const oc = (el.getAttribute('onclick') || '').trim();
+      const cls = (el.getAttribute('class') || '').toString();
       const fonte = hr + ' ' + oc;
+      if (/linkAcessibilidade/i.test(cls)) return false;
+      if (/BuscaProcesso\?/i.test(fonte) && /[?&](?:acessibilidade|recibo|CodigoVerificacao)=/i.test(fonte)) return false;
       if (/BuscaProcesso\?/i.test(fonte) && /PassoBusca=/i.test(fonte) && !/Id_MovimentacaoArquivo=/i.test(fonte)) {
         return false;
       }
@@ -1133,6 +1153,7 @@
       if (!onclick) return null;
       const mUrl = onclick.match(/['"]((?:https?:\/\/[^'"]+|BuscaProcesso\?[^'"]+|(?:\/[^'"]*)?(?:movimentacao|documento|arquivo|download|peca)\.do\?[^'"]+|[^'"]*(?:MovimentacaoArquivo|ArquivoProcesso|visualizarArquivo|downloadArquivo)[^'"]*(?:\?[^'"]+|\.[a-z]{2,5}(?:[?#][^'"]*)?)))['"]/i);
       if (mUrl && !/\.(?:gif|png|jpe?g|svg|css|js|ico)(?:[?#]|$)/i.test(mUrl[1])) {
+        if (/BuscaProcesso\?/i.test(mUrl[1]) && /[?&](?:acessibilidade|recibo|CodigoVerificacao)=/i.test(mUrl[1])) return false;
         if (/BuscaProcesso\?/i.test(mUrl[1]) && /PassoBusca=/i.test(mUrl[1]) && !/Id_MovimentacaoArquivo=/i.test(mUrl[1])) return false;
         try { return new URL(mUrl[1], loc.href).href; } catch (e) {}
       }

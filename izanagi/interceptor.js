@@ -476,6 +476,13 @@
       }
     } else if (d.tipo === 'GET_DIAG_LOG') {
       window.postMessage({ __izanagi: true, tipo: 'DIAG_LOG_RESP', log: diagLog, gql: gqlLog }, TARGET_ORIGIN);
+    } else if (d.tipo === 'PROJUDI_EXP_MOV' && ev.source === window && Array.isArray(d.args) && d.args.length >= 1 && d.args.length <= 5) {
+      try {
+        if (/projudi/i.test((window.location && (window.location.hostname + window.location.pathname)) || '') && typeof window.buscarArquivosMovimentacaoJSON === 'function') {
+          const cleanArgs = d.args.slice(0, 5).map((a) => (typeof a === 'string' ? a.slice(0, 500) : ''));
+          window.buscarArquivosMovimentacaoJSON.apply(window, cleanArgs);
+        }
+      } catch (e) {}
     }
   });
 
