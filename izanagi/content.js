@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.14'; } catch (e) { return '4.7.14'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.15'; } catch (e) { return '4.7.15'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -441,16 +441,12 @@
         badge.title = `Extraído desta carta/anexo: ${Array.from(d.achados).join(' | ')}` + (sufixoOcr ? '\n(Também possui páginas em imagem — use 🔍 OCR no painel)' : '\n(Clique para abrir o documento)');
       } else if (d.escaneado && !d.ocrLido) {
         badge.className = 'izanagi-doc-tag izanagi-doc-lido';
-        badge.textContent = d.lido ? '📄✓ Lido · 🖼️ pág. escaneada (OCR)' : '📄⚠️ PDF escaneado (usar OCR)';
+        badge.textContent = '📄🖼️ Escaneado (usar OCR)';
         badge.title = 'Este PDF possui páginas digitalizadas em imagem. Use o botão 🔍 OCR no painel do Izanagi para extrair o texto.';
-      } else if (d.lido && d.velvetAchado) {
-        badge.className = 'izanagi-doc-tag izanagi-doc-lido';
-        badge.textContent = '📄✓ PDF lido · Velvet';
-        badge.title = 'Documento lido pelo Izanagi (informação jurídica extraída na aba Velvet; sem dados cadastrais). Clique para abrir.';
       } else if (d.lido) {
         badge.className = 'izanagi-doc-tag izanagi-doc-vazio';
         badge.textContent = '📄✓ PDF lido · sem dados';
-        badge.title = 'Documento lido normalmente pelo Izanagi, mas não continha dados cadastrais nem informações novas para extrair. Clique para abrir.';
+        badge.title = 'Documento lido normalmente pelo Izanagi, sem dados cadastrais para extrair. Clique para abrir.';
       }
     }
   }
@@ -620,10 +616,6 @@
         }
       }
       if (!r.motivo && !r.decisoes.length && !r.apensos.length && !r.juizo && !(r.outrosProcessos && r.outrosProcessos.length) && !r.alertas.length) return;
-      if (d && (tipo === 'pdf' || tipo === 'anexo') && (r.motivo || r.decisoes.length || r.juizo || r.apensos.length)) {
-        d.velvetAchado = true;
-        atualizarBadgeNaPagina(d);
-      }
       const chave = (fonte.cdDoc || fonte.pdfUrl || fonte.url || fonte.rotulo || tipo) + '|' + P.hashTexto(texto);
       escDocs.set(chave, { fonte, r, data: (d && d.data) || r.data || '' });
       escVer++;
@@ -3834,6 +3826,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.15', [
+        'Selos dos PDFs simplificados para 3 estados diretos: "📄✓ N dado(s) (...)" (amarelo), "📄🖼️ Escaneado (usar OCR)" (ciano) e "📄✓ PDF lido · sem dados" (cinza discreto).'
+      ]],
       ['4.7.14', [
         'Projudi TJGO (#TabelaArquivos): auto-expansão real dos botões go-bottom.png (buscarArquivosMovimentacaoJSON) via ponte MAIN-world (PROJUDI_EXP_MOV no interceptor.js), abrindo automaticamente as movimentações com arquivos sem depender de clique manual e sem avisos de CSP.',
         'Projudi TJGO: removidos os 3 links duplicados por arquivo (&acessibilidade=, &CodigoVerificacao=, &recibo=), baixando 1x cada documento real (online.html / ementa.html / relatorio_voto_acordao.html / PDF) e sem poluir textosLidos com o JSON de listagem MovimentacaoArquivo?AJAX=ajax.'
