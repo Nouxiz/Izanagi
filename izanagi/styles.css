@@ -1110,6 +1110,27 @@
 /* Canal 03: Corrida na Névoa (Canvas) */
 .izanagi-runner-canvas { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid rgba(255, 230, 0, 0.4); cursor: pointer; background: #0c0d14; }
 
+/* Canal 04: Velvet Room (21 do Igor & Olho no Shuffle) */
+.izanagi-vlt-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.izanagi-vlt-tab { background: #12172a; color: #94a3b8; border: 1px solid #2b3556; border-radius: 6px; padding: 4px 6px; font-size: 10px; font-weight: 800; cursor: pointer; transition: all .12s; }
+.izanagi-vlt-tab.ativa { background: linear-gradient(180deg, #1e2d66, #131c42); color: #f6d57a; border-color: #4A72FF; box-shadow: 0 0 8px rgba(74, 114, 255, 0.3); }
+.izanagi-vlt-table { background: radial-gradient(120% 80% at 50% 0%, rgba(74, 114, 255, 0.22), transparent 65%), linear-gradient(180deg, #0d1326 0%, #090d1a 100%); border: 1px solid #4A72FF; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 7px; }
+.izanagi-vlt-row-lbl { display: flex; justify-content: space-between; align-items: center; font-size: 9.5px; color: #93a7d8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+.izanagi-vlt-hand { display: flex; gap: 5px; flex-wrap: wrap; min-height: 54px; align-items: center; }
+.izanagi-vlt-card { width: 42px; height: 54px; border-radius: 6px; background: linear-gradient(160deg, #1b2444 0%, #0f1529 100%); border: 1.5px solid #D4AE57; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 3px 4px; font-weight: 900; font-size: 11px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); user-select: none; }
+.izanagi-vlt-card.back { background: repeating-linear-gradient(135deg, #172352 0 4px, #10193c 4px 8px); border-color: #4A72FF; color: #8FA9FF; justify-content: center; font-size: 16px; }
+.izanagi-vlt-card.gold { border-color: #ffe600; background: linear-gradient(160deg, #3c300f 0%, #1d1709 100%); color: #ffe600; box-shadow: 0 0 12px rgba(255, 230, 0, 0.35); }
+.izanagi-vlt-card.bust { border-color: #ff3b5c; color: #fda4af; }
+.izanagi-vlt-bets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.izanagi-vlt-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.izanagi-shuf-arena { position: relative; height: 74px; margin: 4px 0; }
+.izanagi-shuf-slot { position: absolute; top: 4px; width: 52px; height: 64px; margin-left: -26px; border-radius: 7px; border: 1.5px solid #4A72FF; background: repeating-linear-gradient(135deg, #172352 0 4px, #10193c 4px 8px); color: #8FA9FF; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-weight: 900; font-size: 10px; cursor: pointer; transition: left 0.25s ease-in-out, transform 0.14s ease, border-color 0.14s ease; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45); padding: 2px; }
+.izanagi-shuf-slot:hover:not(:disabled) { transform: translateY(-3px); border-color: #ffe600; }
+.izanagi-shuf-slot:disabled { cursor: default; }
+.izanagi-shuf-slot.gold { background: linear-gradient(160deg, #42330d 0%, #1d1709 100%); border-color: #ffe600; color: #ffe600; box-shadow: 0 0 14px rgba(255, 230, 0, 0.45); }
+.izanagi-shuf-slot.shadow { background: linear-gradient(160deg, #271528 0%, #130c18 100%); border-color: #94a3b8; color: #cbd5e1; }
+.izanagi-shuf-slot.miss { border-color: #ff3b5c; background: linear-gradient(160deg, #3c121f 0%, #1a0b12 100%); color: #fda4af; }
+
 /* ---------- Aba Velvet (cores do Velvet 3.0: grafite azulado, azul elétrico, dourado envelhecido) ---------- */
 .izanagi-aba.aba-velvet.ativa {
   color: #8FA9FF;

@@ -1,15 +1,17 @@
-// Izanagi v4.7.1 — Midnight Channel (3 canais aleatórios no W-A-S-D: TV World RPG, Pesca em Samegawa e Corrida na Névoa)
+// Izanagi v4.7.21 — Midnight Channel (4 canais aleatórios no W-A-S-D: TV World RPG, Pesca em Samegawa, Corrida na Névoa e Velvet 21 & Shuffle)
 (function (root) {
   'use strict';
 
   const STORAGE_KEY = 'izanagi_game';
   const STORAGE_FISH = 'izanagi_game_fish';
   const STORAGE_RUNNER = 'izanagi_game_runner';
+  const STORAGE_VELVET = 'izanagi_game_velvet';
 
   const CANAIS = [
     { id: 'rpg', num: 'CH 01', icone: '📺', nome: 'TV World RPG' },
     { id: 'fishing', num: 'CH 02', icone: '🎣', nome: 'Pesca em Samegawa' },
-    { id: 'runner', num: 'CH 03', icone: '🏃', nome: 'Corrida na Névoa' }
+    { id: 'runner', num: 'CH 03', icone: '🏃', nome: 'Corrida na Névoa' },
+    { id: 'velvet', num: 'CH 04', icone: '🃏', nome: 'Velvet 21 & Shuffle' }
   ];
 
   const ELEM_ROTULO = {
@@ -1235,6 +1237,397 @@
   }
 
   // =========================================================================
+  // CANAL 04 — VELVET ROOM: 21 DO IGOR & OLHO NO SHUFFLE
+  // =========================================================================
+  function montarVelvetCasino(stageEl, headerExtra) {
+    let vivo = true;
+    const timers = new Set();
+    const agendar = (fn, ms) => {
+      const id = setTimeout(() => {
+        timers.delete(id);
+        if (vivo) fn();
+      }, ms);
+      timers.add(id);
+      return id;
+    };
+    const limparTimers = () => {
+      for (const id of timers) clearTimeout(id);
+      timers.clear();
+    };
+
+    const meta = { yen: 500, bestYen: 500, wins21: 0, bestShuffle: 0 };
+    const salvarVelvet = () => {
+      try {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ [STORAGE_VELVET]: { yen: meta.yen, bestYen: meta.bestYen, wins21: meta.wins21, bestShuffle: meta.bestShuffle } });
+        }
+      } catch (e) {}
+    };
+    const somarYen = (delta) => {
+      meta.yen = Math.max(0, Math.round(meta.yen + delta));
+      if (meta.yen > meta.bestYen) meta.bestYen = meta.yen;
+      salvarVelvet();
+    };
+
+    let modo = '21'; // '21' | 'shuffle'
+
+    // --- Estado do 21 do Igor ---
+    const NAIPES = [
+      { sym: '⚡', cor: '#ffe600' },
+      { sym: '🔥', cor: '#fb923c' },
+      { sym: '⚖️', cor: '#7dd3fc' },
+      { sym: '🌟', cor: '#e879f9' }
+    ];
+    const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+    const criarBaralho = () => {
+      const d = [];
+      for (const n of NAIPES) for (const r of RANKS) d.push({ r, sym: n.sym, cor: n.cor });
+      for (let i = d.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = d[i]; d[i] = d[j]; d[j] = tmp;
+      }
+      return d;
+    };
+    const pontosMao = (mao) => {
+      let tot = 0;
+      let ases = 0;
+      for (const c of mao) {
+        if (c.r === 'A') { tot += 11; ases++; }
+        else if (c.r === 'K' || c.r === 'Q' || c.r === 'J') tot += 10;
+        else tot += Number(c.r);
+      }
+      while (tot > 21 && ases > 0) { tot -= 10; ases--; }
+      return tot;
+    };
+
+    const bj = {
+      fase: 'aposta', // 'aposta' | 'jogando' | 'fim'
+      aposta: 100,
+      baralho: criarBaralho(),
+      jogador: [],
+      igor: [],
+      log: '🎩 Igor: "Bem-vindo à Velvet Room. Escolha sua aposta nas Arcanas."'
+    };
+    const sacarCarta = () => {
+      if (bj.baralho.length < 12) bj.baralho = criarBaralho();
+      return bj.baralho.pop();
+    };
+
+    // --- Estado do Olho no Shuffle ---
+    const shuf = {
+      fase: 'pronto', // 'pronto' | 'mostrar' | 'embaralhando' | 'escolher' | 'fim'
+      streak: 0,
+      cartas: [], // [{ id, gold, slot }]
+      escolhidaId: -1,
+      velMs: 360,
+      log: '✨ Acompanhe a carta dourada ★ WORLD enquanto a Velvet Room embaralha!'
+    };
+
+    const garantirSaldo = () => {
+      if (meta.yen < 50 && bj.fase !== 'jogando') {
+        meta.yen = 200;
+        salvarVelvet();
+        return '🎩 Igor renovou seu contrato com ¥ 200!';
+      }
+      return '';
+    };
+
+    const atualizarHeader = () => {
+      headerExtra.textContent = '';
+      headerExtra.append(
+        el('span', { class: 'izanagi-game-pill' }, `¥ ${meta.yen}`),
+        el('span', { class: 'izanagi-game-pill dim' }, modo === '21' ? `🏆 ${meta.wins21}v · Rec ¥${meta.bestYen}` : `★ Seq ${shuf.streak} · Rec ${meta.bestShuffle}`)
+      );
+    };
+
+    const finalizar21 = () => {
+      bj.fase = 'fim';
+      const pj = pontosMao(bj.jogador);
+      while (pj <= 21 && pontosMao(bj.igor) < 17) bj.igor.push(sacarCarta());
+      const pi = pontosMao(bj.igor);
+      const natural = pj === 21 && bj.jogador.length === 2;
+      if (pj > 21) {
+        bj.log = `💥 Estourou (${pj})! Igor venceu esta mão (-¥ ${bj.aposta}).`;
+      } else if (pi > 21 || pj > pi) {
+        const ganho = natural ? Math.round(bj.aposta * 2.5) : bj.aposta * 2;
+        somarYen(ganho);
+        meta.wins21++;
+        salvarVelvet();
+        bj.log = natural
+          ? `🌟 BLACKJACK! 1 MORE! Você ganhou +¥ ${ganho - bj.aposta} (total ¥ ${meta.yen})!`
+          : `✨ Vitória (${pj} vs ${pi})! +¥ ${bj.aposta} na Velvet Room!`;
+      } else if (pj === pi) {
+        somarYen(bj.aposta);
+        bj.log = `⚖️ Empate (${pj} vs ${pi}). Aposta de ¥ ${bj.aposta} devolvida.`;
+      } else {
+        bj.log = `🎩 Igor venceu (${pi} vs ${pj}). -¥ ${bj.aposta}.`;
+      }
+      const bonus = garantirSaldo();
+      if (bonus) bj.log += ' ' + bonus;
+      render();
+    };
+
+    const iniciarMao21 = (valorAposta) => {
+      const bonus = garantirSaldo();
+      const ap = Math.min(meta.yen, Math.max(50, valorAposta));
+      if (ap <= 0 || meta.yen < 50) return;
+      bj.aposta = ap;
+      somarYen(-ap);
+      bj.jogador = [sacarCarta(), sacarCarta()];
+      bj.igor = [sacarCarta(), sacarCarta()];
+      bj.fase = 'jogando';
+      bj.log = (bonus ? bonus + ' ' : '') + `🃏 Aposta: ¥ ${ap}. [Pedir], [Parar] ou [Dobrar 2x].`;
+      if (pontosMao(bj.jogador) === 21) {
+        finalizar21();
+        return;
+      }
+      render();
+    };
+
+    const pedir21 = () => {
+      if (bj.fase !== 'jogando') return;
+      bj.jogador.push(sacarCarta());
+      const pj = pontosMao(bj.jogador);
+      if (pj >= 21) finalizar21();
+      else {
+        bj.log = `🃏 Você tem ${pj}. Pedir outra ou parar?`;
+        render();
+      }
+    };
+
+    const dobrar21 = () => {
+      if (bj.fase !== 'jogando' || bj.jogador.length !== 2 || meta.yen < bj.aposta) return;
+      somarYen(-bj.aposta);
+      bj.aposta *= 2;
+      bj.jogador.push(sacarCarta());
+      finalizar21();
+    };
+
+    const iniciarShuffle = () => {
+      limparTimers();
+      const qtd = shuf.streak >= 3 ? 4 : 3;
+      const goldIdx = Math.floor(Math.random() * qtd);
+      shuf.cartas = Array.from({ length: qtd }, (_, i) => ({ id: i, gold: i === goldIdx, slot: i }));
+      shuf.escolhidaId = -1;
+      shuf.velMs = Math.max(150, 360 - shuf.streak * 32);
+      shuf.fase = 'mostrar';
+      shuf.log = `👀 Memorize a carta ★ WORLD! (Rodada ${shuf.streak + 1} · ${qtd} cartas)`;
+      render();
+
+      agendar(() => {
+        shuf.fase = 'embaralhando';
+        shuf.log = '🌀 Embaralhando as Arcanas… mantenha os olhos nela!';
+        render();
+
+        const totalTrocas = Math.min(12, 4 + shuf.streak * 2);
+        let feitas = 0;
+        let ultimoPar = '';
+        const passo = () => {
+          if (feitas >= totalTrocas) {
+            shuf.fase = 'escolher';
+            shuf.log = '🎯 Onde parou a carta ★ WORLD? Clique na carta (ou tecla 1–' + qtd + ')!';
+            render();
+            return;
+          }
+          let a = Math.floor(Math.random() * qtd);
+          let b = (a + 1 + Math.floor(Math.random() * (qtd - 1))) % qtd;
+          const par = a < b ? `${a}-${b}` : `${b}-${a}`;
+          if (par === ultimoPar && qtd >= 3) b = (b + 1) % qtd === a ? (b + 2) % qtd : (b + 1) % qtd;
+          ultimoPar = a < b ? `${a}-${b}` : `${b}-${a}`;
+          const cA = shuf.cartas.find((c) => c.slot === a);
+          const cB = shuf.cartas.find((c) => c.slot === b);
+          if (cA && cB) { cA.slot = b; cB.slot = a; }
+          feitas++;
+          // Atualiza apenas a posição `left` dos cards existentes para animação CSS fluida!
+          const btns = stageEl.querySelectorAll('.izanagi-shuf-slot');
+          if (btns.length === shuf.cartas.length) {
+            shuf.cartas.forEach((c, idxC) => {
+              if (btns[idxC]) btns[idxC].style.left = `${((c.slot + 0.5) / qtd) * 100}%`;
+            });
+          } else {
+            render();
+          }
+          agendar(passo, shuf.velMs);
+        };
+        agendar(passo, 280);
+      }, 950);
+    };
+
+    const escolherShuffle = (cartaId) => {
+      if (shuf.fase !== 'escolher') return;
+      shuf.fase = 'fim';
+      shuf.escolhidaId = cartaId;
+      const carta = shuf.cartas.find((c) => c.id === cartaId);
+      if (carta && carta.gold) {
+        shuf.streak++;
+        if (shuf.streak > meta.bestShuffle) meta.bestShuffle = shuf.streak;
+        const premio = 50 * shuf.streak;
+        somarYen(premio);
+        shuf.log = `🌟 1 MORE! Acertou ★ WORLD! +¥ ${premio} (Sequência: ${shuf.streak}x)!`;
+      } else {
+        const seqAnt = shuf.streak;
+        shuf.streak = 0;
+        shuf.log = `💨 Era uma Shadow! A carta ★ WORLD estava em outra posição.${seqAnt ? ` Sequência encerrada em ${seqAnt}x.` : ''}`;
+      }
+      render();
+    };
+
+    const renderCarta21 = (c, oculta, estourou) => {
+      if (oculta) return el('div', { class: 'izanagi-vlt-card back' }, '✦');
+      const ehAsOuFig = c.r === 'A' || c.r === 'K' || c.r === 'Q' || c.r === 'J';
+      return el('div', { class: 'izanagi-vlt-card' + (estourou ? ' bust' : (ehAsOuFig ? ' gold' : '')) },
+        el('span', { style: `align-self:flex-start;color:${c.cor};font-size:10px` }, c.r),
+        el('span', { style: 'font-size:15px;line-height:1' }, c.sym),
+        el('span', { style: `align-self:flex-end;color:${c.cor};font-size:9px` }, c.r));
+    };
+
+    const render = () => {
+      if (!vivo) return;
+      atualizarHeader();
+      stageEl.textContent = '';
+
+      const tabs = el('div', { class: 'izanagi-vlt-tabs' },
+        el('button', {
+          class: 'izanagi-vlt-tab' + (modo === '21' ? ' ativa' : ''),
+          onclick: () => { if (modo !== '21') { limparTimers(); modo = '21'; render(); } }
+        }, '🂡 21 do Igor'),
+        el('button', {
+          class: 'izanagi-vlt-tab' + (modo === 'shuffle' ? ' ativa' : ''),
+          onclick: () => { if (modo !== 'shuffle') { limparTimers(); modo = 'shuffle'; render(); } }
+        }, '✨ Olho no Shuffle'));
+
+      if (modo === '21') {
+        const pj = pontosMao(bj.jogador);
+        const escondeIgor = bj.fase === 'jogando';
+        const piVis = escondeIgor && bj.igor.length ? pontosMao([bj.igor[0]]) + ' + ?' : (bj.igor.length ? pontosMao(bj.igor) : '—');
+        const mesa = el('div', { class: 'izanagi-vlt-table' },
+          el('div', { class: 'izanagi-vlt-row-lbl' }, el('span', null, '🎩 Mão do Igor'), el('span', { style: 'color:#D4AE57' }, String(piVis))),
+          el('div', { class: 'izanagi-vlt-hand' },
+            bj.igor.length
+              ? bj.igor.map((c, i) => renderCarta21(c, escondeIgor && i === 1, !escondeIgor && pontosMao(bj.igor) > 21))
+              : el('span', { class: 'jr-muted', style: 'font-size:10px' }, 'Escolha uma aposta abaixo para receber as cartas…')),
+          el('div', { class: 'izanagi-vlt-row-lbl', style: 'border-top:1px solid rgba(74,114,255,0.25);padding-top:5px' },
+            el('span', null, '⚡ Sua Mão'),
+            el('span', { style: `color:${pj > 21 ? '#ff3b5c' : (pj === 21 ? '#ffe600' : '#4ade80')}` }, bj.jogador.length ? String(pj) : '—')),
+          el('div', { class: 'izanagi-vlt-hand' },
+            bj.jogador.length
+              ? bj.jogador.map((c) => renderCarta21(c, false, pj > 21))
+              : el('span', { class: 'jr-muted', style: 'font-size:10px' }, 'Blackjack natural paga 2,5x!')));
+
+        const controles = bj.fase === 'jogando'
+          ? el('div', { class: 'izanagi-vlt-actions' },
+              el('button', { class: 'izanagi-btn', onclick: pedir21 }, '🃏 Pedir'),
+              el('button', { class: 'izanagi-btn-sec', style: 'font-weight:800', onclick: finalizar21 }, '✋ Parar'),
+              el('button', {
+                class: 'izanagi-btn-sec',
+                style: 'font-weight:800;color:#ffe600',
+                disabled: bj.jogador.length !== 2 || meta.yen < bj.aposta,
+                onclick: dobrar21
+              }, '⚡ 2x'))
+          : el('div', { class: 'izanagi-vlt-bets' },
+              ...[50, 100, 250].map((v) => el('button', {
+                class: 'izanagi-btn-sec',
+                style: 'font-weight:800;padding:5px 4px',
+                disabled: meta.yen < v,
+                onclick: () => iniciarMao21(v)
+              }, `¥ ${v}`)),
+              el('button', {
+                class: 'izanagi-btn',
+                style: 'padding:5px 4px;font-size:10px',
+                disabled: meta.yen < 50,
+                onclick: () => iniciarMao21(meta.yen)
+              }, '🔥 ALL-IN'));
+
+        stageEl.append(tabs, mesa, controles, el('div', { class: 'izanagi-game-log' }, bj.log));
+      } else {
+        const qtd = shuf.cartas.length || (shuf.streak >= 3 ? 4 : 3);
+        const reveladas = shuf.fase === 'mostrar' || shuf.fase === 'fim';
+        const arena = el('div', { class: 'izanagi-shuf-arena' },
+          shuf.cartas.length
+            ? shuf.cartas.map((c) => {
+                const ehMiss = shuf.fase === 'fim' && shuf.escolhidaId === c.id && !c.gold;
+                const cls = 'izanagi-shuf-slot' + (reveladas ? (c.gold ? ' gold' : (ehMiss ? ' miss' : ' shadow')) : '');
+                const posPct = ((c.slot + 0.5) / qtd) * 100;
+                const transMs = Math.max(120, Math.round(shuf.velMs * 0.82));
+                return el('button', {
+                  class: cls,
+                  style: `left:${posPct}%;transition:left ${transMs}ms ease-in-out,transform 0.14s ease`,
+                  disabled: shuf.fase !== 'escolher',
+                  onclick: () => escolherShuffle(c.id)
+                },
+                  reveladas
+                    ? (c.gold ? [el('span', { style: 'font-size:18px' }, '★'), el('span', { style: 'font-size:8.5px' }, 'WORLD')] : [el('span', { style: 'font-size:16px' }, ehMiss ? '💥' : '👤'), el('span', { style: 'font-size:8px' }, 'SHADOW')])
+                    : [el('span', { style: 'font-size:16px' }, '✦'), el('span', { style: 'font-size:8.5px' }, shuf.fase === 'escolher' ? `#${c.slot + 1}` : 'VELVET')]);
+              })
+            : el('div', { class: 'jr-muted', style: 'text-align:center;padding-top:24px;font-size:10.5px' }, 'Clique abaixo para embaralhar as cartas da Velvet Room!'));
+
+        const mesaShuf = el('div', { class: 'izanagi-vlt-table' },
+          el('div', { class: 'izanagi-vlt-row-lbl' },
+            el('span', null, '✨ Shuffle Time'),
+            el('span', { style: 'color:#ffe600' }, `Prêmio: +¥ ${50 * (shuf.streak + 1)}`)),
+          arena);
+
+        const btnAcao = el('button', {
+          class: 'izanagi-btn',
+          style: 'width:100%',
+          disabled: shuf.fase === 'mostrar' || shuf.fase === 'embaralhando' || shuf.fase === 'escolher',
+          onclick: iniciarShuffle
+        }, shuf.fase === 'pronto' ? '🃏 Começar Shuffle Time' : (shuf.fase === 'fim' ? (shuf.streak > 0 ? `⚡ Próxima Rodada (${shuf.streak + 1}x)` : '↻ Jogar Novamente') : '👀 Acompanhe a carta dourada…'));
+
+        stageEl.append(tabs, mesaShuf, btnAcao, el('div', { class: 'izanagi-game-log' }, shuf.log));
+      }
+    };
+
+    const onKeyDown = (e) => {
+      if (!vivo || !stageEl.offsetParent || e.repeat || ehEventoEmInput(e)) return;
+      if (modo === '21') {
+        if (bj.fase === 'jogando') {
+          if (e.code === 'Space' || e.key === 'h' || e.key === 'H') { e.preventDefault(); pedir21(); }
+          else if (e.key === 's' || e.key === 'S') { e.preventDefault(); finalizar21(); }
+          else if (e.key === 'd' || e.key === 'D') { e.preventDefault(); dobrar21(); }
+        } else if (e.code === 'Space' || e.key === 'Enter') {
+          e.preventDefault();
+          iniciarMao21(Math.min(bj.aposta || 100, meta.yen));
+        }
+      } else if (modo === 'shuffle') {
+        if (shuf.fase === 'escolher' && /^[1-4]$/.test(e.key)) {
+          const slotAlvo = Number(e.key) - 1;
+          const cAlvo = shuf.cartas.find((c) => c.slot === slotAlvo);
+          if (cAlvo) { e.preventDefault(); escolherShuffle(cAlvo.id); }
+        } else if ((shuf.fase === 'pronto' || shuf.fase === 'fim') && (e.code === 'Space' || e.key === 'Enter')) {
+          e.preventDefault();
+          iniciarShuffle();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.get(STORAGE_VELVET, (r) => {
+          if (!vivo || (chrome.runtime && chrome.runtime.lastError)) return;
+          const d = r && r[STORAGE_VELVET];
+          if (d) {
+            if (Number.isFinite(d.yen) && d.yen >= 50) meta.yen = d.yen;
+            if (Number.isFinite(d.bestYen)) meta.bestYen = Math.max(meta.yen, d.bestYen);
+            if (Number.isFinite(d.wins21)) meta.wins21 = d.wins21;
+            if (Number.isFinite(d.bestShuffle)) meta.bestShuffle = d.bestShuffle;
+          }
+          render();
+        });
+      }
+    } catch (e) {}
+
+    render();
+
+    return () => {
+      vivo = false;
+      limparTimers();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }
+
+  // =========================================================================
   // ORQUESTRADOR MIDNIGHT CHANNEL (Sorteia canal aleatório no W-A-S-D)
   // =========================================================================
   function mount(container, onClose) {
@@ -1266,6 +1659,7 @@
       stageEl.textContent = '';
       if (ch.id === 'fishing') destruirCanal = montarPesca(stageEl, headerExtra);
       else if (ch.id === 'runner') destruirCanal = montarRunner(stageEl, headerExtra);
+      else if (ch.id === 'velvet') destruirCanal = montarVelvetCasino(stageEl, headerExtra);
       else destruirCanal = montarRpg(stageEl, headerExtra);
     };
 
@@ -1287,7 +1681,7 @@
         el('button', {
           class: 'izanagi-btn-sec',
           style: 'padding:1px 6px;font-size:10px',
-          title: 'Trocar canal do Midnight Channel (RPG · Pesca · Corrida)',
+          title: 'Trocar canal do Midnight Channel (RPG · Pesca · Corrida · Velvet)',
           onclick: proximoCanal
         }, '🔀 Canal'),
         el('button', {

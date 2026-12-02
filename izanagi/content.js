@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.20'; } catch (e) { return '4.7.20'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.21'; } catch (e) { return '4.7.21'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -3957,6 +3957,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.21', [
+        'Midnight Channel (W-A-S-D) — Novo Canal 04 🃏 Velvet 21 & Shuffle: dois modos jogáveis na mesa da Velvet Room com carteira de Yen e recordes salvos — "21 do Igor" (Blackjack de Arcanas com Pedir/Parar/Dobrar 2x/ALL-IN e Blackjack natural 2,5x) e "Olho no Shuffle" (acompanhe a carta dourada ★ WORLD embaralhando cada vez mais rápido, subindo para 4 cartas na sequência!).'
+      ]],
       ['4.7.20', [
         'TJRJ (Navegação ao clicar nos dados & todos os "Ver Íntegra"): corrigida a leitura sequencial de todos os modais PrimeNG "Ver Íntegra Do(A) Decisão / Sentença / Audiência / Despacho (Original)" (aguarda a animação de fechamento e detecta modais reutilizados pelo Angular).',
         'Clique nos dados/chips (irParaCarta): prioriza a carta/modal real sobre "Capa / Tela", busca também pelo valor exato (ex.: número de RG/CPF) em todos os frames (inclusive elementos position:fixed) e, quando o dado vier da API da capa mas pertencer a um ato/modal lido (ex.: Audiência Preliminar no TJRJ), rola e abre automaticamente o ato correspondente.'
