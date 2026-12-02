@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.18'; } catch (e) { return '4.7.18'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.19'; } catch (e) { return '4.7.19'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -2529,7 +2529,7 @@
   function repassarAosFrames(tipo, extra) {
     const payload = Object.assign({ __izanagi: true, tipo }, extra || {});
     const enviados = new Set();
-    const ehControleSeguro = tipo === 'RESCAN' || tipo === 'PARAR' || tipo === 'RESET';
+    const ehControleSeguro = tipo === 'RESCAN' || tipo === 'PARAR' || tipo === 'RESET' || tipo === 'DIAG_FRAME_REQ';
     const enviarParaJanela = (w, srcAttr) => {
       if (!w || w === window || enviados.has(w)) return;
       let alvoOrig = null;
@@ -3031,6 +3031,31 @@
         resetar();
       } else if (d.tipo === 'IR_PARA_CARTA' && !IS_TOP && (ev.source === window.parent || ev.source === window.top) && ehOriginConfiavel(ev.origin) && d.fonte) {
         irParaCarta(d.fonte, !!d.abrir);
+      } else if (d.tipo === 'DIAG_FRAME_REQ' && !IS_TOP && (ev.source === window.parent || ev.source === window.top) && ehOriginConfiavel(ev.origin) && d.diagId) {
+        (async () => {
+          try {
+            const adF = A.detectarAdapter(location, document);
+            const docsF = documentosAcessiveis();
+            const anexosF = coletarAnexos();
+            const diagMainF = await obterLogRedeMain();
+            const interF = docsF.reduce((acc, dItem) => acc + (dItem && dItem.querySelectorAll ? dItem.querySelectorAll(SEL_INTERATIVOS_DIAG).length : 0), 0);
+            const domF = coletarResumoDomDiag(docsF);
+            const payloadF = {
+              url: `${location.origin}${location.pathname}`,
+              adapter: `${adF.nome} (${adF.id}) | Suporta interativos: ${typeof adF.lerAnexosInterativos === 'function' ? 'sim' : 'não'}`,
+              movsLocais: movsLocais.length,
+              anexosTotal: anexosF.length,
+              anexosAmostra: anexosF.slice(0, 6).map((a) => `${redigir(a.url)} (${(a.meta && a.meta.titulo) || 'sem título'})`),
+              interativos: interF,
+              logRede: (diagMainF.log || []).slice(-15),
+              gql: (diagMainF.gql || []).slice(0, 5),
+              tabelas: domF.tabelasInfo,
+              shadowHostDesc: domF.shadowHostDesc,
+              links: domF.linksLinhas
+            };
+            ev.source.postMessage({ __izanagi: true, tipo: 'DIAG_FRAME_RESP', diagId: d.diagId, payload: payloadF }, ev.origin);
+          } catch (e) {}
+        })();
       } else if (d.tipo === 'TOGGLE_TOP' && IS_TOP && filhoDoTop(ev.source) && ehOriginConfiavel(ev.origin)) {
         criarPainel();
         alternarPainel();
@@ -3413,6 +3438,126 @@
     });
   }
 
+  const SEL_INTERATIVOS_DIAG = 'em.fa-file-pdf-o, i.fa-file-pdf-o, i.bi-filetype-pdf, [class*="filetype-pdf"], mat-icon, [role="button"], a[href="javascript:void(0)"], a[href="javascript://nop/"], #TabelaArquivos a[onclick], #TabelaArquivos img[onclick], #TabelaArquivos i[onclick], #TabelaArquivos span[onclick], #TabelaArquivos button, #TabelaArquivos input[type="image"], #TabelaArquivos i.fa';
+
+  function coletarResumoDomDiag(docsAlvo) {
+    const shadowRoots = [];
+    const shadowHostDesc = [];
+    const tabelasInfo = [];
+    const REG_DATA_TR = /\b\d{2}\/\d{2}\/\d{4}\b/;
+    const coletarEstrutura = (raiz) => {
+      if (!raiz || !raiz.querySelectorAll) return;
+      if (tabelasInfo.length < 8) {
+        for (const tbl of raiz.querySelectorAll('table')) {
+          if (tabelasInfo.length >= 8) break;
+          if (ehNosso(tbl)) continue;
+          if (tbl.closest && tbl.closest('header, nav, footer, #izanagi-panel')) continue;
+          const idT = tbl.id ? '#' + tbl.id : '';
+          const clsT = typeof tbl.className === 'string' && tbl.className.trim()
+            ? '.' + tbl.className.trim().split(/\s+/).slice(0, 3).join('.')
+            : '';
+          const descT = ('table' + idT + clsT).slice(0, 40);
+          const trs = tbl.querySelectorAll('tr');
+          let comData = 0;
+          for (let i = 0; i < trs.length; i++) {
+            if (REG_DATA_TR.test(trs[i].textContent || '')) comData++;
+          }
+          tabelasInfo.push(`  • ${descT} (${trs.length} tr, ${comData} c/ data)`);
+        }
+      }
+      const todosEls = raiz.querySelectorAll('*');
+      const lim = Math.min(todosEls.length, 4000);
+      for (let i = 0; i < lim; i++) {
+        const el = todosEls[i];
+        if (!ehNosso(el) && el.shadowRoot && !shadowRoots.includes(el.shadowRoot)) {
+          shadowRoots.push(el.shadowRoot);
+          const tagH = el.tagName ? el.tagName.toLowerCase() : 'host';
+          const idH = el.id ? '#' + el.id : '';
+          if (shadowHostDesc.length < 6) shadowHostDesc.push((tagH + idH).slice(0, 40));
+          coletarEstrutura(el.shadowRoot);
+        }
+      }
+    };
+    for (const dItem of docsAlvo || []) coletarEstrutura(dItem);
+
+    const linksLinhas = [];
+    let contLinks = 0;
+    const vistosDiag = new Set();
+    const IGNORAR_NAV_DIAG = /^(?:in[ií]cio|pesquisar|limpar|voltar|fechar|imprimir|menu|acessibilidade|alto\s+contraste|ajuda|entrar|sair|fazer\s+nova\s+pesquisa|background\s+check\s+jur[ií]dico|como\s+fazer\s+sua\s+consulta|pular\s+para.*|ir\s+(?:direto\s+)?para.*|aumentar\s+fonte|diminuir\s+fonte|libras|intranet|ouvidoria)$/i;
+    const EH_REDE_SOCIAL = /(?:facebook|instagram|twitter|youtube|linkedin|flickr|tiktok)\.com|^https?:\/\/x\.com\b/i;
+    const raizesBusca = (docsAlvo || []).concat(shadowRoots);
+    const registrarElDiag = (el, filtrarNav, prefixo) => {
+      if (contLinks >= 25 || !el || ehNosso(el) || vistosDiag.has(el)) return;
+      if (filtrarNav && el.closest && el.closest('header, nav, footer, [role="banner"], [role="navigation"], [role="contentinfo"], #menu, .menu, #sidebar, .sidebar, [id*="menuLateral" i], [class*="sidebar" i]')) return;
+      const hr = (el.getAttribute('href') || '').trim();
+      const oc = (el.getAttribute('onclick') || el.getAttribute('ng-click') || el.getAttribute('data-url') || '').trim();
+      const aria = (el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
+      const iconeEl = /^(?:I|EM|SVG|IMG|MAT-ICON)$/.test(el.tagName) ? el : el.querySelector('mat-icon, i, em, svg, img');
+      const iconeInfo = iconeEl
+        ? (iconeEl.tagName.toLowerCase() === 'mat-icon'
+            ? `mat-icon:${compactar(iconeEl.textContent)}`
+            : iconeEl.tagName.toLowerCase() === 'img'
+              ? `img:${(iconeEl.getAttribute('src') || '').split('/').pop().slice(0, 28)}`
+              : (iconeEl.getAttribute('class') || iconeEl.tagName.toLowerCase()).toString().slice(0, 35))
+        : '';
+      const tx = compactar(textoDe(el) || aria || el.getAttribute('value') || '').slice(0, 60);
+      if (!hr && !oc && !tx && !iconeInfo) return;
+      if (IGNORAR_NAV_DIAG.test(tx) || /legislacao|resolucao|rescnj/i.test(hr + ' ' + tx)) return;
+      if (filtrarNav && hr && (EH_REDE_SOCIAL.test(hr) || IGNORAR_URL_INSTITUCIONAL.test(hr))) return;
+      vistosDiag.add(el);
+      contLinks++;
+      const hrLimpo = (!hr || hr === '#') ? hr : (hr.startsWith('javascript:') ? hr.slice(0, 80) : redigir(hr));
+      const ocLimpo = oc.replace(/(ticket|token|senha|cpf|cnpj|CodigoVerificacao)=[^&'"\s)]*/gi, '$1=…').slice(0, 160);
+      const clsEl = (el.getAttribute('class') || '').toString().trim().slice(0, 35);
+      linksLinhas.push(`  ${prefixo || ''}[${el.tagName.toLowerCase()}${iconeInfo ? ' (' + iconeInfo + ')' : (clsEl ? ' .' + clsEl : '')}] txt="${tx}"${aria && aria !== tx ? ' aria="' + aria.slice(0, 40) + '"' : ''} href="${hrLimpo}"${ocLimpo ? ' act="' + ocLimpo + '"' : ''}`);
+    };
+    for (const raiz of raizesBusca) {
+      if (!raiz || !raiz.querySelectorAll || contLinks >= 15) continue;
+      const elsTbl = raiz.querySelectorAll('#TabelaArquivos a, #TabelaArquivos button, #TabelaArquivos input[onclick], #TabelaArquivos input[type="image"], #TabelaArquivos img[onclick], #TabelaArquivos span[onclick], #TabelaArquivos i[onclick], #TabelaArquivos td[onclick], #TabelaArquivos tr[onclick], #TabelaArquivos i.fa, #mov1Grau a, #mov1Grau img[onclick], table.resultTable a, #tabelaTodasMovimentacoes a, #tabelaUltimasMovimentacoes a');
+      for (const el of elsTbl) {
+        if (contLinks >= 15) break;
+        registrarElDiag(el, false, '[tbl] ');
+      }
+    }
+    const coletarLinksAmostra = (filtrarNav) => {
+      for (const raiz of raizesBusca) {
+        if (!raiz || !raiz.querySelectorAll) continue;
+        const els = raiz.querySelectorAll('a[href], a[onclick], a[ng-click], button, [role="button"], input[onclick], [data-url]');
+        for (const el of els) {
+          if (contLinks >= 25) break;
+          registrarElDiag(el, filtrarNav, '');
+        }
+      }
+    };
+    coletarLinksAmostra(true);
+    if (contLinks === 0) coletarLinksAmostra(false);
+    return { tabelasInfo, shadowRoots, shadowHostDesc, linksLinhas };
+  }
+
+  async function coletarDiagFramesFilhos() {
+    if (!IS_TOP || !document.querySelectorAll('iframe, frame').length) return [];
+    return new Promise((resolve) => {
+      const diagId = 'df_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const resps = [];
+      const vistosUrl = new Set();
+      const onResp = (ev) => {
+        const d = ev.data;
+        if (!d || d.__izanagi !== true || d.tipo !== 'DIAG_FRAME_RESP' || d.diagId !== diagId) return;
+        if (!ehOriginConfiavel(ev.origin) || !d.payload) return;
+        const ch = (d.payload.url || '') + '|' + (d.payload.movsLocais || 0);
+        if (vistosUrl.has(ch)) return;
+        vistosUrl.add(ch);
+        resps.push(d.payload);
+      };
+      window.addEventListener('message', onResp);
+      repassarAosFrames('DIAG_FRAME_REQ', { diagId });
+      setTimeout(() => {
+        window.removeEventListener('message', onResp);
+        resolve(resps);
+      }, 600);
+    });
+  }
+
   async function diagnosticar() {
     if (diagEmAndamento) return;
     diagEmAndamento = true;
@@ -3423,11 +3568,10 @@
     const ehWrapperDiag = IS_TOP && ehWrapperIframeTribunal();
     const anexosTodos = ehWrapperDiag ? [] : coletarAnexos();
     const todos = anexosTodos.slice(0, 4);
-    const diagMain = await obterLogRedeMain();
+    const [diagMain, diagFrames] = await Promise.all([obterLogRedeMain(), coletarDiagFramesFilhos()]);
     const logRede = diagMain.log || [];
     const gqlLog = diagMain.gql || [];
 
-    const SEL_INTERATIVOS_DIAG = 'em.fa-file-pdf-o, i.fa-file-pdf-o, i.bi-filetype-pdf, [class*="filetype-pdf"], mat-icon, [role="button"], a[href="javascript:void(0)"], a[href="javascript://nop/"], #TabelaArquivos a[onclick], #TabelaArquivos img[onclick], #TabelaArquivos i[onclick], #TabelaArquivos span[onclick], #TabelaArquivos button, #TabelaArquivos input[type="image"], #TabelaArquivos i.fa';
     const interativos = docs.reduce((acc, dItem) => acc + (dItem && dItem.querySelectorAll ? dItem.querySelectorAll(SEL_INTERATIVOS_DIAG).length : 0), 0);
     const totalCampos = P.TIPOS.reduce((acc, t) => acc + P.listar(repo, t).length, 0);
 
@@ -3597,106 +3741,48 @@
       linhas.push('');
     }
 
-    const shadowRoots = [];
-    const shadowHostDesc = [];
-    const tabelasInfo = [];
-    const REG_DATA_TR = /\b\d{2}\/\d{2}\/\d{4}\b/;
-    const coletarEstrutura = (raiz) => {
-      if (!raiz || !raiz.querySelectorAll) return;
-      if (tabelasInfo.length < 8) {
-        for (const tbl of raiz.querySelectorAll('table')) {
-          if (tabelasInfo.length >= 8) break;
-          if (ehNosso(tbl)) continue;
-          if (tbl.closest && tbl.closest('header, nav, footer, #izanagi-panel')) continue;
-          const idT = tbl.id ? '#' + tbl.id : '';
-          const clsT = typeof tbl.className === 'string' && tbl.className.trim()
-            ? '.' + tbl.className.trim().split(/\s+/).slice(0, 3).join('.')
-            : '';
-          const descT = ('table' + idT + clsT).slice(0, 40);
-          const trs = tbl.querySelectorAll('tr');
-          let comData = 0;
-          for (let i = 0; i < trs.length; i++) {
-            if (REG_DATA_TR.test(trs[i].textContent || '')) comData++;
-          }
-          tabelasInfo.push(`  • ${descT} (${trs.length} tr, ${comData} c/ data)`);
-        }
+    if (!(ehWrapperDiag && diagFrames && diagFrames.length > 0)) {
+      const domTop = coletarResumoDomDiag(docs);
+      if (domTop.tabelasInfo.length) {
+        linhas.push(`Tabelas no conteúdo (${domTop.tabelasInfo.length}):`);
+        linhas.push(...domTop.tabelasInfo);
+        linhas.push('');
       }
-      const todosEls = raiz.querySelectorAll('*');
-      const lim = Math.min(todosEls.length, 4000);
-      for (let i = 0; i < lim; i++) {
-        const el = todosEls[i];
-        if (!ehNosso(el) && el.shadowRoot && !shadowRoots.includes(el.shadowRoot)) {
-          shadowRoots.push(el.shadowRoot);
-          const tagH = el.tagName ? el.tagName.toLowerCase() : 'host';
-          const idH = el.id ? '#' + el.id : '';
-          if (shadowHostDesc.length < 6) shadowHostDesc.push((tagH + idH).slice(0, 40));
-          coletarEstrutura(el.shadowRoot);
-        }
+      if (domTop.shadowRoots.length) {
+        linhas.push(`Shadow DOM detectado: ${domTop.shadowRoots.length} host(s) (${domTop.shadowHostDesc.join(', ')})`);
+        linhas.push('');
       }
-    };
-    for (const dItem of docs) coletarEstrutura(dItem);
-    if (tabelasInfo.length) {
-      linhas.push(`Tabelas no conteúdo (${tabelasInfo.length}):`);
-      linhas.push(...tabelasInfo);
-      linhas.push('');
-    }
-    if (shadowRoots.length) {
-      linhas.push(`Shadow DOM detectado: ${shadowRoots.length} host(s) (${shadowHostDesc.join(', ')})`);
-      linhas.push('');
+      linhas.push('Amostra de gatilhos/links relevantes no DOM (até 25):');
+      linhas.push(...domTop.linksLinhas);
     }
 
-    linhas.push('Amostra de gatilhos/links relevantes no DOM (até 25):');
-    let contLinks = 0;
-    const vistosDiag = new Set();
-    const IGNORAR_NAV_DIAG = /^(?:in[ií]cio|pesquisar|limpar|voltar|fechar|imprimir|menu|acessibilidade|alto\s+contraste|ajuda|entrar|sair|fazer\s+nova\s+pesquisa|background\s+check\s+jur[ií]dico|como\s+fazer\s+sua\s+consulta|pular\s+para.*|ir\s+(?:direto\s+)?para.*|aumentar\s+fonte|diminuir\s+fonte|libras|intranet|ouvidoria)$/i;
-    const EH_REDE_SOCIAL = /(?:facebook|instagram|twitter|youtube|linkedin|flickr|tiktok)\.com|^https?:\/\/x\.com\b/i;
-    const raizesBusca = docs.concat(shadowRoots);
-    const registrarElDiag = (el, filtrarNav, prefixo) => {
-      if (contLinks >= 25 || !el || ehNosso(el) || vistosDiag.has(el)) return;
-      if (filtrarNav && el.closest && el.closest('header, nav, footer, [role="banner"], [role="navigation"], [role="contentinfo"], #menu, .menu, #sidebar, .sidebar, [id*="menuLateral" i], [class*="sidebar" i]')) return;
-      const hr = (el.getAttribute('href') || '').trim();
-      const oc = (el.getAttribute('onclick') || el.getAttribute('ng-click') || el.getAttribute('data-url') || '').trim();
-      const aria = (el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
-      const iconeEl = /^(?:I|EM|SVG|IMG|MAT-ICON)$/.test(el.tagName) ? el : el.querySelector('mat-icon, i, em, svg, img');
-      const iconeInfo = iconeEl
-        ? (iconeEl.tagName.toLowerCase() === 'mat-icon'
-            ? `mat-icon:${compactar(iconeEl.textContent)}`
-            : iconeEl.tagName.toLowerCase() === 'img'
-              ? `img:${(iconeEl.getAttribute('src') || '').split('/').pop().slice(0, 28)}`
-              : (iconeEl.getAttribute('class') || iconeEl.tagName.toLowerCase()).toString().slice(0, 35))
-        : '';
-      const tx = compactar(textoDe(el) || aria || el.getAttribute('value') || '').slice(0, 60);
-      if (!hr && !oc && !tx && !iconeInfo) return;
-      if (IGNORAR_NAV_DIAG.test(tx) || /legislacao|resolucao|rescnj/i.test(hr + ' ' + tx)) return;
-      if (filtrarNav && hr && (EH_REDE_SOCIAL.test(hr) || IGNORAR_URL_INSTITUCIONAL.test(hr))) return;
-      vistosDiag.add(el);
-      contLinks++;
-      const hrLimpo = (!hr || hr === '#') ? hr : (hr.startsWith('javascript:') ? hr.slice(0, 80) : redigir(hr));
-      const ocLimpo = oc.replace(/(ticket|token|senha|cpf|cnpj|CodigoVerificacao)=[^&'"\s)]*/gi, '$1=…').slice(0, 160);
-      const clsEl = (el.getAttribute('class') || '').toString().trim().slice(0, 35);
-      linhas.push(`  ${prefixo || ''}[${el.tagName.toLowerCase()}${iconeInfo ? ' (' + iconeInfo + ')' : (clsEl ? ' .' + clsEl : '')}] txt="${tx}"${aria && aria !== tx ? ' aria="' + aria.slice(0, 40) + '"' : ''} href="${hrLimpo}"${ocLimpo ? ' act="' + ocLimpo + '"' : ''}`);
-    };
-    // 1º passe: prioriza gatilhos dentro das tabelas de movimentações/arquivos (até 15 amostras)
-    for (const raiz of raizesBusca) {
-      if (!raiz || !raiz.querySelectorAll || contLinks >= 15) continue;
-      const elsTbl = raiz.querySelectorAll('#TabelaArquivos a, #TabelaArquivos button, #TabelaArquivos input[onclick], #TabelaArquivos input[type="image"], #TabelaArquivos img[onclick], #TabelaArquivos span[onclick], #TabelaArquivos i[onclick], #TabelaArquivos td[onclick], #TabelaArquivos tr[onclick], #TabelaArquivos i.fa, #mov1Grau a, #mov1Grau img[onclick], table.resultTable a, #tabelaTodasMovimentacoes a, #tabelaUltimasMovimentacoes a');
-      for (const el of elsTbl) {
-        if (contLinks >= 15) break;
-        registrarElDiag(el, false, '[tbl] ');
-      }
-    }
-    const coletarLinksAmostra = (filtrarNav) => {
-      for (const raiz of raizesBusca) {
-        if (!raiz || !raiz.querySelectorAll) continue;
-        const els = raiz.querySelectorAll('a[href], a[onclick], a[ng-click], button, [role="button"], input[onclick], [data-url]');
-        for (const el of els) {
-          if (contLinks >= 25) break;
-          registrarElDiag(el, filtrarNav, '');
+    if (diagFrames && diagFrames.length > 0) {
+      for (const fr of diagFrames) {
+        linhas.push('');
+        linhas.push(`=== Iframe Interno: ${fr.url || '(sem url)'} ===`);
+        linhas.push(`Adapter: ${fr.adapter || '—'}`);
+        linhas.push(`Anexos diretos: ${fr.anexosTotal || 0} | Gatilhos interativos: ${fr.interativos || 0} | Movs locais: ${fr.movsLocais || 0}`);
+        if (fr.anexosAmostra && fr.anexosAmostra.length) {
+          linhas.push(`Amostra de URLs de anexo no iframe (${fr.anexosAmostra.length}):`);
+          fr.anexosAmostra.forEach((uA) => linhas.push(`  • ${uA}`));
+        }
+        if (fr.logRede && fr.logRede.length) {
+          linhas.push(`Telemetria de Rede do iframe (últimos ${fr.logRede.length} eventos):`);
+          fr.logRede.forEach((ev) => linhas.push(`  [${ev.ts}] ${ev.tipo}: ${ev.detalhe}`));
+        }
+        if (fr.tabelas && fr.tabelas.length) {
+          linhas.push(`Tabelas no iframe (${fr.tabelas.length}):`);
+          linhas.push(...fr.tabelas);
+        }
+        if (fr.shadowHostDesc && fr.shadowHostDesc.length) {
+          linhas.push(`Shadow DOM no iframe: ${fr.shadowHostDesc.join(', ')}`);
+        }
+        if (fr.links && fr.links.length) {
+          linhas.push(`Amostra de gatilhos/links no iframe (${fr.links.length}):`);
+          linhas.push(...fr.links);
         }
       }
-    };
-    coletarLinksAmostra(true);
-    if (contLinks === 0) coletarLinksAmostra(false);
+    }
 
     const relatorioLimpo = linhas.join('\n')
       .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '***.***.***-**')
@@ -3848,6 +3934,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.19', [
+        'Diagnóstico em portais com iframe cross-origin (TJRS, TJSE, TJPR, etc.): o botão Diag agora consulta os iframes internos via DIAG_FRAME_REQ/DIAG_FRAME_RESP e inclui no relatório a telemetria de rede, tabelas, anexos e botões reais de dentro do iframe de consulta (ocultando o menu WordPress externo em wrappers).'
+      ]],
       ['4.7.18', [
         'TJMT (Consulta Processual /consulta-retorno): adicionada leitura interativa automática dos PDFs de Decisão/Sentença/Despacho (botões bi-filetype-pdf) dentro do detalhe aberto, mantendo o isolamento total contra a lista de resultados no fundo, além de filtrar /portal-template/ e assets/data/comarcas.json.'
       ]],
