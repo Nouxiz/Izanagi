@@ -10,7 +10,20 @@
   if (!A) { console.error('[Izanagi] adapters.js não carregou.'); return; }
 
   const TARGET_ORIGIN_LOCAL = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
-  const EH_TRABALHISTA = /(?:^|\.)(?:trt\d{1,2}|trtsp|tst)\.jus\.br$/i.test(location.hostname || '');
+  const HOST_EFETIVO = (() => {
+    if (location.hostname) return location.hostname;
+    try { if (location.origin && location.origin !== 'null') return new URL(location.origin).hostname; } catch (e) {}
+    return '';
+  })();
+  const EH_TRABALHISTA = /(?:^|\.)(?:trt\d{1,2}|trtsp|tst)\.jus\.br$/i.test(HOST_EFETIVO);
+  function ehAbaPdfDireto() {
+    try {
+      if (document.contentType && /^application\/pdf$/i.test(document.contentType)) return true;
+      if (location.protocol === 'file:' && /\.pdf$/i.test(location.pathname || '')) return true;
+      if (document.body && document.body.children && document.body.children.length <= 3 && document.querySelector('embed[type="application/pdf"]')) return true;
+    } catch (e) {}
+    return false;
+  }
   const HOSTS_ORIGEM_CONFIADOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com)$/i;
   const HOSTS_DOWNLOAD_CONFIADOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
   function ehOriginConfiavel(origin) {
@@ -127,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.22'; } catch (e) { return '4.7.22'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.23'; } catch (e) { return '4.7.23'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -661,6 +674,7 @@
   }
 
   function ehPaginaDeLista() {
+    if (ehAbaPdfDireto()) return false;
     // Portal wrapper (ex.: www.tjrs.jus.br/novo/busca/ envolvendo <iframe src="consulta.tjrs.jus.br/consulta-processual/">):
     // nunca bloqueia ingestão vinda do iframe filho (o próprio varrer/processarNovos já ignora o DOM externo)
     if (IS_TOP && ehWrapperIframeTribunal()) return false;
@@ -951,6 +965,7 @@
     if (IS_TOP && window.frames.length > 0) repassarAosFrames('RESET');
     try { window.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: false, reset: true }, TARGET_ORIGIN_LOCAL); } catch (e) {}
     tjmtDetalheAtivo = false;
+    pdfAbaLidoUrl = '';
     stats.movs = stats.telas = stats.pdfs = stats.escaneados = stats.falhas = 0; stats.urlsFalhas.length = 0;
     processo = '';
     processoUrl = '';
@@ -2448,8 +2463,77 @@
     agendarUI();
   }
 
+  let pdfAbaLidoUrl = '';
+  async function lerPdfDaAbaAtual(forcar) {
+    if (!ehAbaPdfDireto()) return;
+    const uAtual = location.href;
+    if (!forcar && pdfAbaLidoUrl === uAtual) return;
+    pdfAbaLidoUrl = uAtual;
+    const sid = sessaoId;
+    const nomeArq = (() => {
+      try {
+        const seg = decodeURIComponent((location.pathname || '').split('/').pop() || '').trim();
+        if (seg && seg.length <= 90 && !/^[a-f0-9-]{24,}$/i.test(seg.replace(/\.pdf$/i, ''))) return seg;
+      } catch (e) {}
+      return (document.title && document.title.trim().slice(0, 90)) || 'PDF Aberto na Aba';
+    })();
+    const metaAba = registrarMetaDoc({
+      url: uAtual,
+      pdfUrl: uAtual,
+      titulo: nomeArq,
+      tituloOficial: true
+    });
+    setStatus(`Lendo PDF da aba (${nomeArq})…`);
+    let buf = null;
+    try {
+      if (location.protocol === 'blob:' || location.protocol === 'file:') {
+        const resp = await fetch(uAtual);
+        if (resp && resp.ok) buf = await resp.arrayBuffer();
+      } else {
+        const r = await baixar(uAtual);
+        if (r && r.buf) buf = r.buf;
+        else {
+          const respDir = await fetch(uAtual, { credentials: 'include' });
+          if (respDir && respDir.ok) buf = await respDir.arrayBuffer();
+        }
+      }
+    } catch (e) {}
+    if (sid !== sessaoId) return;
+    if (!buf || !ehPDF(buf)) {
+      setStatus('Não foi possível ler os bytes deste PDF (em arquivo local, ative "Permitir acesso aos URLs de arquivo" em chrome://extensions).');
+      agendarUI();
+      return;
+    }
+    const txt = await pdfParaTexto(buf, metaAba);
+    if (sid !== sessaoId) return;
+    if (metaAba && ((txt && txt.trim().length >= 10) || !metaAba.escaneado)) metaAba.lido = true;
+    entregar(txt || '', 'pdf', {
+      url: uAtual,
+      pdfUrl: uAtual,
+      rotulo: nomeArq
+    });
+    if (metaAba && metaAba.escaneado && (!txt || txt.trim().length < 20)) {
+      setStatus('PDF em imagem detectado — clique em 🔍 OCR no painel para ler o texto.');
+    } else {
+      setStatus(`Status: pronto.`);
+    }
+    agendarUI();
+  }
+
   function varrer(forcar) {
-    if (!document.body) return;
+    if (!document.body && !ehAbaPdfDireto()) return;
+    if (IS_TOP && ehAbaPdfDireto()) {
+      adapterAtivo = A.detectarAdapter(location, document);
+      if (forcar) {
+        sessaoId++;
+        try { sessaoAbort.abort(); } catch (e) {}
+        sessaoAbort = new AbortController();
+        pdfAbaLidoUrl = '';
+      }
+      lerPdfDaAbaAtual(!!forcar);
+      agendarUI();
+      return;
+    }
     if (IS_TOP && !forcar) verificarProcesso();
     if (forcar) {
       // Aborta downloads pendentes da varredura anterior e permite retentar anexos, preservando PDFs já lidos via OCR
@@ -3957,6 +4041,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.23', [
+        'Izanagi dentro de abas PDF (TRTs, PJe, tribunais, GCS/S3 e PDFs locais): agora o painel abre e lê automaticamente qualquer PDF aberto direto no navegador (inclusive PDFs de TRTs em https:// ou blob:https://*.jus.br/, links de storage.googleapis.com/S3 e file:///*.pdf), extraindo CPF/mãe/endereço, alimentando o Velvet 3.1, busca e OCR local.'
+      ]],
       ['4.7.22', [
         'TRT-2 (Consulta Legada PHP / aplicacoes*.trt2.jus.br) & Portais sem <table>: adicionado AdapterTRT2 dedicado e fallback universal coletarMovsBlocosData no AdapterGenerico para extrair movimentações/datas de layouts Bootstrap em divs/rows/list-group (fim do "0 movs" em consultas legadas do TRT-2 e similares).'
       ]],
@@ -5118,6 +5205,8 @@
   }
 
   function inicializar() {
+    const ehBucketCloud = /(?:^|\.)(?:storage\.googleapis\.com|amazonaws\.com)$/i.test(HOST_EFETIVO);
+    if ((ehBucketCloud || location.protocol === 'file:') && !ehAbaPdfDireto()) return;
     adapterAtivo = A.detectarAdapter(location, document);
     IS_TOP = ehFrameHostPainel();
     registrarAtalhoAltJ();
