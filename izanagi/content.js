@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.28'; } catch (e) { return '4.7.28'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.29'; } catch (e) { return '4.7.29'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -4123,6 +4123,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.29', [
+        'Parser de Endereços & Nascimento (TJSP e-SAJ / DECISÃO-MANDADO-OFÍCIO): corrigido vazamento que engolia "Juiz(a) de Direito: Dr(a). ... Vistos" no final do endereço — agora corta no fim da UF ("Cidade - UF"), em quebras de parágrafo e em cabeçalhos/rótulos judiciais (sem afetar ruas como "Rua Juiz de Fora" ou "Av. Desembargador").',
+        'Data de nascimento: agora captura também o formato "Nascido/Nascida DD/MM/AAAA" e "Nascido(a) DD/MM/AAAA" sem a preposição "em", padrão dos mandados/decisões do TJSP.'
+      ]],
       ['4.7.28', [
         'Navegação direta dentro de abas PDF: clicar em qualquer confirmação, chip do Velvet ou resultado de busca não abre mais uma segunda aba duplicada do PDF — agora pula direto para a página exata (#page=N) no visualizador atual, exibe "· pág. N" no chip e abre automaticamente o trecho encontrado no painel (inclusive após OCR local).'
       ]],
