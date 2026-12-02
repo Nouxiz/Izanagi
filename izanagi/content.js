@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.24'; } catch (e) { return '4.7.24'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.25'; } catch (e) { return '4.7.25'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -4041,6 +4041,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.25', [
+        'Manifest MV3: separado o content script de PDFs locais (file:///*.pdf) do bloco com match_origin_as_fallback (o Chrome exige path "/*" em todo bloco com match_origin_as_fallback).'
+      ]],
       ['4.7.24', [
         'TJSE (interface-consultaprocessual.tjse.jus.br): corrigida detecção do AdapterTJSE em /consultaprocessual/paginas/detalhe/detalheProcesso.xhtml, leitura das movimentações da tabela PrimeFaces e extração/leitura automática dos links javascript:wiOpen("https://www.tjse.jus.br/tjnet/consultas/internet/exibeIntegra...") ("Despacho / Decisão / Sentença na Íntegra").'
       ]],
