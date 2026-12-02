@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.25'; } catch (e) { return '4.7.25'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.26'; } catch (e) { return '4.7.26'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -4041,6 +4041,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.26', [
+        'Manifest MV3: corrigido padrão de web_accessible_resources para "file:///*" (o Chrome exige path "/*" em web_accessible_resources).'
+      ]],
       ['4.7.25', [
         'Manifest MV3: separado o content script de PDFs locais (file:///*.pdf) do bloco com match_origin_as_fallback (o Chrome exige path "/*" em todo bloco com match_origin_as_fallback).'
       ]],
