@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.19'; } catch (e) { return '4.7.19'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.20'; } catch (e) { return '4.7.20'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -1079,25 +1079,48 @@
         if (alvo) break;
       }
       if (!alvo && candidatoPorData) alvo = candidatoPorData;
-      // 4.5. Busca em blocos de Capa / Tela Angular/PrimeNG (div, p, dd, td, span, section) pelo trecho exato
-      if (!alvo && (trechoCentro.length >= 6 || trechoInicio.length >= 6)) {
+      // 4.5. Busca em blocos de Capa / Tela Angular/PrimeNG (div, p, dd, td, span, section) pelo trecho exato ou valor extraído
+      const valNorm = P.normalizar(fonte.valor || '');
+      if (!alvo && (trechoCentro.length >= 6 || trechoInicio.length >= 6 || valNorm.length >= 4)) {
         let melhorBloco = null;
         let menorBlocoLen = Infinity;
-        let visitados = 0;
         for (const docItem of documentosAcessiveis()) {
-          const blocos = docItem.querySelectorAll('div, p, dd, td, span, section');
+          let visitados = 0;
+          const blocos = docItem.querySelectorAll('div, p, dd, td, span, section, li');
           for (const el of blocos) {
-            if (++visitados > 2500) break;
-            if (ehNosso(el) || el.offsetParent === null || el.children.length > 6) continue;
+            if (++visitados > 3000) break;
+            if (ehNosso(el) || el.children.length > 6) continue;
+            const rEl = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+            if (rEl && rEl.width === 0 && rEl.height === 0) continue;
             const txtEl = P.normalizar(compactar(textoDe(el)));
-            if (txtEl.length < 6 || txtEl.length >= 500) continue;
-            const bate = (trechoCentro.length >= 6 && txtEl.includes(trechoCentro)) || (trechoInicio.length >= 6 && txtEl.includes(trechoInicio));
+            if (txtEl.length < 4 || txtEl.length >= 600) continue;
+            const bate = (trechoCentro.length >= 6 && txtEl.includes(trechoCentro))
+              || (trechoInicio.length >= 6 && txtEl.includes(trechoInicio))
+              || (valNorm.length >= 4 && txtEl.includes(valNorm));
             if (bate && txtEl.length < menorBlocoLen) {
               melhorBloco = el;
               menorBlocoLen = txtEl.length;
             }
           }
-          if (melhorBloco || visitados > 2500) { if (melhorBloco) alvo = melhorBloco; break; }
+          if (melhorBloco) { alvo = melhorBloco; break; }
+        }
+      }
+      // 4.6. Se veio do JSON da Capa (ex.: TJRJ) e o texto real está dentro de um documento/modal já lido (ex.: Audiência Preliminar / Decisão / Sentença), pula direto pro botão desse documento!
+      if (!alvo && (valNorm.length >= 4 || trechoCentro.length >= 8)) {
+        for (const docLido of textosLidos.values()) {
+          if (!docLido || /^Capa\s*\//i.test(docLido.rotulo || '')) continue;
+          const normDl = P.normalizar(docLido.texto || '');
+          const achouNoDoc = (valNorm.length >= 4 && normDl.includes(valNorm)) || (trechoCentro.length >= 8 && normDl.includes(trechoCentro));
+          if (!achouNoDoc) continue;
+          const dRel = obterMetaDoc(docLido.url || docLido.pdfUrl, docLido.cdDoc);
+          const elCand = (dRel && dRel.elLink && dRel.elLink.isConnected) ? dRel.elLink
+            : ((dRel && dRel.elLinha && dRel.elLinha.isConnected) ? dRel.elLinha
+              : (docLido.elLinha && docLido.elLinha.isConnected ? docLido.elLinha : null));
+          if (elCand) {
+            alvo = elCand;
+            fonte = Object.assign({}, fonte, { tipo: 'pdf', rotulo: docLido.rotulo || fonte.rotulo, url: docLido.url, pdfUrl: docLido.pdfUrl, cdDoc: docLido.cdDoc, elLinha: elCand });
+            break;
+          }
         }
       }
     }
@@ -3934,6 +3957,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.20', [
+        'TJRJ (Navegação ao clicar nos dados & todos os "Ver Íntegra"): corrigida a leitura sequencial de todos os modais PrimeNG "Ver Íntegra Do(A) Decisão / Sentença / Audiência / Despacho (Original)" (aguarda a animação de fechamento e detecta modais reutilizados pelo Angular).',
+        'Clique nos dados/chips (irParaCarta): prioriza a carta/modal real sobre "Capa / Tela", busca também pelo valor exato (ex.: número de RG/CPF) em todos os frames (inclusive elementos position:fixed) e, quando o dado vier da API da capa mas pertencer a um ato/modal lido (ex.: Audiência Preliminar no TJRJ), rola e abre automaticamente o ato correspondente.'
+      ]],
       ['4.7.19', [
         'Diagnóstico em portais com iframe cross-origin (TJRS, TJSE, TJPR, etc.): o botão Diag agora consulta os iframes internos via DIAG_FRAME_REQ/DIAG_FRAME_RESP e inclui no relatório a telemetria de rede, tabelas, anexos e botões reais de dentro do iframe de consulta (ocultando o menu WordPress externo em wrappers).'
       ]],
@@ -4861,14 +4888,20 @@
       }
       const corpo = lista.map((it) => {
         const fontes = it.fontes && it.fontes.length ? it.fontes : [{ tipo: 'tela', rotulo: 'Capa / Tela' }];
-        const primeiraComDoc = fontes.find((f) => f.url || f.pdfUrl || f.cdDoc || f.elLinha) || fontes.find((f) => f.rotulo && !/^Capa/i.test(f.rotulo)) || fontes[0];
+        const ehNaoCapa = (f) => !!(f && f.rotulo && !/^Capa\s*\//i.test(f.rotulo));
+        const primeiraComDoc = fontes.find((f) => ehNaoCapa(f) && f.elLinha && f.elLinha.isConnected)
+          || fontes.find((f) => ehNaoCapa(f) && (f.url || f.pdfUrl || f.cdDoc || f.elLinha))
+          || fontes.find((f) => ehNaoCapa(f))
+          || fontes.find((f) => f.elLinha && f.elLinha.isConnected)
+          || fontes.find((f) => f.url || f.pdfUrl || f.cdDoc || f.elLinha)
+          || fontes[0];
         const chaveItem = tipo + '|' + it.v;
         const ctxBox = h('div', { class: 'jr-ctx-box', hidden: true });
         const criarChipFonteDado = (f, idxF) => {
-          const ehDoc = !!(f.url || f.pdfUrl || f.cdDoc || f.tipo === 'pdf');
           const d = obterMetaDoc(f.url || f.pdfUrl, f.cdDoc);
           const linkPdf = (!d || d.lido) ? obterUrlAberturaDoc(d, f) : null;
           const rotuloChip = (d && montarRotuloFonte(d, f.tipo)) || f.rotulo;
+          const ehDoc = !/^Capa\s*\//i.test(rotuloChip || '') && !!(f.url || f.pdfUrl || f.cdDoc || f.tipo === 'pdf');
           const ctxFonte = f.ctx || it.ctx || '';
           const chaveOlho = String(idxF);
           if (ctxFonte && olhosAbertos.get(chaveItem) === chaveOlho) {
@@ -4880,7 +4913,7 @@
             h('span', {
               class: 'jr-src-chip ' + (ehDoc ? 'pdf' : 'tela'),
               title: `Clique para destacar "${rotuloChip}" na página` + (ctxFonte ? `\nTrecho: …${ctxFonte}…` : ''),
-              onclick: () => irParaCarta(f)
+              onclick: () => irParaCarta(Object.assign({}, f, { valor: it.v, ctx: ctxFonte }))
             }, (ehDoc ? '📄 ' : '🖥️ ') + rotuloChip),
             ctxFonte ? h('button', {
               class: 'jr-src-eye',
@@ -4915,7 +4948,7 @@
             h('span', {
               class: 'jr-item-val' + (TIPO_MONO.has(tipo) ? ' mono' : ''),
               title: 'Clique para ir até a carta/movimentação onde este dado aparece',
-              onclick: () => irParaCarta(primeiraComDoc)
+              onclick: () => irParaCarta(Object.assign({}, primeiraComDoc, { valor: it.v, ctx: (primeiraComDoc && primeiraComDoc.ctx) || it.ctx || '' }))
             }, it.v, (tipo === 'cpfs' && it.v.includes('*')) ? h('span', { class: 'izanagi-badge badge-mae', style: 'margin-left:6px;font-size:9px;vertical-align:middle' }, 'PARCIAL') : null),
             h('button', {
               class: 'jr-copy',

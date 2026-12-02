@@ -1905,14 +1905,18 @@
             const fecharModalEspecifico = (modalEl) => {
               if (!modalEl || !modalEl.isConnected) return;
               const wM = (modalEl.ownerDocument && modalEl.ownerDocument.defaultView) || win;
-              const botoesFechar = Array.from(modalEl.querySelectorAll('.p-dialog-header-close, .close, .btn-close, button')).filter((b) => {
+              const botoesFechar = Array.from(modalEl.querySelectorAll('.p-dialog-header-close, .p-dialog-header-icon, [aria-label*="Fechar" i], [aria-label*="Close" i], .close, .btn-close, button')).filter((b) => {
                 if (!estaVisivel(b)) return false;
-                if (b.classList.contains('p-dialog-header-close') || b.classList.contains('close') || b.classList.contains('btn-close')) return true;
-                const t = compactar(textoDe(b) || b.getAttribute('aria-label') || '');
+                if (b.classList.contains('p-dialog-header-close') || b.classList.contains('p-dialog-header-icon') || b.classList.contains('close') || b.classList.contains('btn-close')) return true;
+                if (b.querySelector('.pi-times, .fa-times, .fa-xmark, .fa-close')) return true;
+                const t = compactar(textoDe(b) || b.getAttribute('aria-label') || b.getAttribute('title') || '');
                 return /^(?:fechar|close|×|x)$/i.test(t);
               });
               const btnFechar = botoesFechar[botoesFechar.length - 1];
               if (btnFechar) clicarSeguro(btnFechar, wM);
+              else {
+                try { modalEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true })); } catch (e) {}
+              }
             };
 
             const encerrarTjrjAtos = () => {
@@ -1955,18 +1959,42 @@
                 };
                 doc.__izanagiTjrjAtoAtual = ctxAto;
 
-                const modaisAntes = new Set(acharModaisVisiveis());
+                const modaisListaAntes = acharModaisVisiveis();
+                const modaisAntes = new Set(modaisListaAntes);
+                const modalTopoAntes = modaisListaAntes[modaisListaAntes.length - 1] || null;
+                const txtModalAntes = modalTopoAntes
+                  ? compactar(textoDe(modalTopoAntes.querySelector('.p-dialog-content, .modal-body, .mat-dialog-content') || modalTopoAntes))
+                  : '';
                 clicarSeguro(alvo, win);
 
+                const aguardarFecharEContinuar = (modalAlvo, tFim) => {
+                  if (!docVivo(doc, gen)) { abrirProximoAto(); return; }
+                  if (!modalAlvo || !estaVisivel(modalAlvo) || Date.now() >= tFim) {
+                    setTimeout(abrirProximoAto, 140);
+                    return;
+                  }
+                  setTimeout(() => aguardarFecharEContinuar(modalAlvo, tFim), 90);
+                };
+
                 const tInicio = Date.now();
-                const maxEspera = mIntegra ? 1800 : 750;
+                const maxEspera = mIntegra ? 2000 : 750;
                 const aguardarEExtrairModal = () => {
                   try {
                     if (!docVivo(doc, gen)) { abrirProximoAto(); return; }
-                    const novosModais = acharModaisVisiveis().filter((m) => !modaisAntes.has(m));
-                    const modalNovo = novosModais[novosModais.length - 1] || null;
-                    if (modalNovo) {
-                      const corpoModal = modalNovo.querySelector('.p-dialog-content, .modal-body, .mat-dialog-content') || modalNovo;
+                    const visAgora = acharModaisVisiveis();
+                    const novosModais = visAgora.filter((m) => !modaisAntes.has(m));
+                    let modalAlvo = novosModais[novosModais.length - 1] || null;
+                    let reutilizouModal = false;
+                    if (!modalAlvo && mIntegra && visAgora.length > 0) {
+                      const topoAgora = visAgora[visAgora.length - 1];
+                      const txtTopoAgora = compactar(textoDe(topoAgora.querySelector('.p-dialog-content, .modal-body, .mat-dialog-content') || topoAgora));
+                      if (txtTopoAgora && txtTopoAgora.length >= 25 && txtTopoAgora !== txtModalAntes) {
+                        modalAlvo = topoAgora;
+                        reutilizouModal = true;
+                      }
+                    }
+                    if (modalAlvo) {
+                      const corpoModal = modalAlvo.querySelector('.p-dialog-content, .modal-body, .mat-dialog-content') || modalAlvo;
                       const txtModal = compactar(textoDe(corpoModal));
                       const aindaCarregando = !txtModal || txtModal.length < 25 || /^(?:carregando|aguarde|loading)\b/i.test(txtModal);
                       if (aindaCarregando && (Date.now() - tInicio) < maxEspera) {
@@ -1976,8 +2004,12 @@
                       if (txtModal && txtModal.length >= 25 && typeof doc.__izanagiOnTextoModal === 'function') {
                         try { doc.__izanagiOnTextoModal(txtModal, ctxAto); } catch (e) {}
                       }
-                      fecharModalEspecifico(modalNovo);
-                      setTimeout(abrirProximoAto, 260);
+                      if (!reutilizouModal || !/todos\s+os\s+movimentos/i.test(txtModal.slice(0, 120))) {
+                        fecharModalEspecifico(modalAlvo);
+                        setTimeout(() => aguardarFecharEContinuar(modalAlvo, Date.now() + 700), 140);
+                        return;
+                      }
+                      setTimeout(abrirProximoAto, 220);
                       return;
                     }
                     if ((Date.now() - tInicio) < maxEspera) {
