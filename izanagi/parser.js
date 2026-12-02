@@ -442,12 +442,13 @@
     if (!substituiu) saida.push(item);
   }
 
-  const RE_CTX_CAB_INST = /(?:poder\s+judiciario|tribunal\s+de\s+justica|comarca\s+de\s+(?:[a-z]+\s+){0,2}[a-z]+|forum\b|foro\b|juizado\s+especial|vara\s+(?:criminal|civel|unica|federal|da\s+familia|da\s+fazenda|do\s+trabalho|de\s+violencia\s+domestica|de\s+execuc|do\s+juri)|secretaria\s+da\s+vara|cartorio\s+da\s+vara|sede\s+do\s+juizo|sala\s+de\s+audiencias|promotoria\s+de\s+justica|defensoria\s+publica|delegacia\s+de\s+policia|policia\s+(?:civil|militar|federal))/i;
+  const RE_CTX_CAB_INST = /(?:poder\s+judiciario|tribunal\s+de\s+justica|comarca\s+de\s+(?:[a-z]+\s+){0,2}[a-z]+|forum\b|foro\b|juizado\s+especial|vara\s+(?:criminal|civel|unica|federal|da\s+familia|da\s+fazenda|do\s+trabalho|de\s+violencia\s+domestica|de\s+execuc|do\s+juri)|secretaria\s+da\s+vara|cartorio\s+da\s+vara|sede\s+do\s+juizo|sala\s+de\s+audiencias|balcao\s+virtual|atendimento\s+ao\s+publico|horario\s+de\s+atendimento|promotoria\s+de\s+justica|defensoria\s+publica|delegacia\s+de\s+policia|policia\s+(?:civil|militar|federal))/i;
   const RE_CTX_CAB_INST_G = new RegExp(RE_CTX_CAB_INST.source, 'gi');
-  const RE_CTX_PESSOAL_END = /\b(?:residente|domiciliad[oa]|cpf|r\.?g\.?|filh[oa]\s+de|nascid[oa]|acusad[oa]|indiciad[oa]|autor\s+do\s+fato|requerid[oa]|investigad[oa]|vitima)\b/i;
+  const RE_CTX_PESSOAL_END = /\b(?:residente|domiciliad[oa]|cpf|r\.?g\.?|filh[oa]\s+de|nascid[oa]|acusad[oa]|indiciad[oa]|noticiad[oa]|declarando|reu|re\b|autor\s+do\s+fato|requerid[oa]|investigad[oa]|vitima)\b/i;
 
-  function ehCabecalhoInstitucionalAntes(texto, idx) {
-    const antes = normalizar(texto.slice(Math.max(0, idx - 110), idx));
+  function ehCabecalhoInstitucionalAntes(texto, idx, janela) {
+    const win = janela || 110;
+    const antes = normalizar(texto.slice(Math.max(0, idx - win), idx));
     if (!RE_CTX_CAB_INST.test(antes)) return false;
     // Se houver qualificação pessoal depois do último cabeçalho institucional, não bloqueia
     RE_CTX_CAB_INST_G.lastIndex = 0;
@@ -609,6 +610,7 @@
       const okDDD = DDDS_VALIDOS.has(ddd2);
       const okNum = num.length === 9 ? num[0] === '9' : /^[2-5]/.test(num);
       if (okForma && okDDD && okNum && !/^9?(\d)\1{6,}$/.test(num)) {
+        if (ehCabecalhoInstitucionalAntes(texto, m.index, 240)) continue;
         r.telefones.push({ v: `(${ddd2}) ${num.slice(0, num.length - 4)}-${num.slice(-4)}`, ctx: contexto(texto, m.index) });
       }
     }

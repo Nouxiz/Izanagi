@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.29'; } catch (e) { return '4.7.29'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.30'; } catch (e) { return '4.7.30'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -294,7 +294,7 @@
       ? info.elLinha
       : (existente.elLinha && existente.elLinha.offsetParent !== null ? existente.elLinha : (info.elLinha || existente.elLinha));
 
-    const tituloGenerico = !info.titulo || /^(?:Documento|Anexo PDF|Peça \/ Documento|Ato \/ Documento Aberto|Anexo do Processo|Anexo Jusbrasil)$/i.test(info.titulo);
+    const tituloGenerico = !info.titulo || /^(?:Documento|Anexo PDF|Peça \/ Documento|Ato \/ Documento Aberto|Anexo do Processo|Anexo Jusbrasil|Visualizar\s+original|Abrir\s+original|Baixar(?:\s+PDF)?|Download)$/i.test(info.titulo);
     let tituloPreferido = existente.titulo || info.titulo || 'Documento';
     let mudouMetaVisivel = false;
     if (info.tituloOficial && !tituloGenerico && info.titulo !== existente.titulo) {
@@ -1394,14 +1394,26 @@
 
   function textoSemCarimboDigital(txt) {
     return String(txt || '')
-      .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado))[\s\S]{0,480}?(?:c[oó]digo\s+[A-Z0-9-]+\.?|sob\s+o\s+n[úu]mero\s+\S+\.?)/gi, ' ')
+      .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado|gerado))[\s\S]{0,480}?(?:c[oó]digo\s+[A-Z0-9-]+\.?|sob\s+o\s+n[úu]mero\s+\S+\.?|identificador\s*:\s*[A-Z0-9.\- ]{4,48})/gi, ' ')
       .replace(/Para\s+conferir\s+o\s+original[\s\S]{0,360}?(?:c[oó]digo\s+[A-Z0-9-]+\.?|verificador\s+\S+\.?)/gi, ' ')
-      .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado))[^\n]{0,260}/gi, ' ')
-      .replace(/Para\s+conferir\s+o\s+original[^\n]{0,260}/gi, ' ')
-      .replace(/(?:Documento\s+)?assinado\s+(?:digitalmente|eletronicamente)\s+por[^\n]{0,240}/gi, ' ')
-      .replace(/A\s+autenticidade\s+d[eo]\s+documento\s+pode\s+ser\s+conferida[^\n]{0,260}/gi, ' ')
+      .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado|gerado))[^\n]{0,280}/gi, ' ')
+      .replace(/Para\s+conferir\s+o\s+original[^\n]{0,280}/gi, ' ')
+      .replace(/(?:Documento\s+)?assinado\s+(?:digitalmente|eletronicamente)(?:\s*,?\s*conforme\s+MP[\s\S]{0,240}?(?:TJ[A-Z]{2}(?:\/[A-Z]{2,4})?|Projudi|SEEU|11\.?419\/2006)[^\n]{0,80}|(?:,\s*conforme|\s+por|\s+em)[^\n]{0,260})/gi, ' ')
+      .replace(/conforme\s+MP\s+n[.º°]?\s*2\.?200-?2\/2001[\s\S]{0,180}?(?:TJ[A-Z]{2}(?:\/[A-Z]{2,4})?|Projudi|SEEU|11\.?419\/2006)[^\n]{0,80}/gi, ' ')
+      .replace(/Lei\s+n[.º°]?\s*11\.?419\/2006(?:,\s*resolu[cç][aã]o\s+do\s+(?:Projudi|CNJ|TJ[A-Z]{2})[^\n]{0,120})?/gi, ' ')
+      .replace(/Valida[cç][aã]o\s+deste(?:\s+documento)?\s+em[\s\S]{0,180}?Identificador\s*:\s*[A-Z0-9.\- ]{4,48}/gi, ' ')
+      .replace(/Valida[cç][aã]o\s+deste(?:\s+documento)?\s+em[^\n]{0,240}/gi, ' ')
+      .replace(/Identificador\s*:\s*[A-Z0-9.\- ]{4,48}/gi, ' ')
+      .replace(/(?:PROJUDI|SEEU)\s*-\s*Processo\s*:[^\n]{0,280}/gi, ' ')
+      .replace(/Ref\.\s*mov\.\s*[\d.]+[^\n]{0,180}/gi, ' ')
+      .replace(/\b\d{2}\/\d{2}\/\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?\s*:\s*JUNTADA\s+DE[^\n]{0,220}/gi, ' ')
+      .replace(/\bArq(?:uivo)?\s*:\s*[^\n]{0,140}/gi, ' ')
+      .replace(/A\s+(?:autenticidade|confer[êe]ncia\s+de\s+autenticidade)\s+d[eo]\s+documento[^\n]{0,280}/gi, ' ')
+      .replace(/mediante\s+o\s+preenchimento\s+do\s+c[óo]digo\s+verificador[^\n]{0,200}/gi, ' ')
+      .replace(/C[óo]digo\s+(?:de\s+)?(?:verifica[çc][aã]o|valida[çc][aã]o)\s*[:\-]?\s*[A-Z0-9.\- ]{4,40}/gi, ' ')
       .replace(/N[úu]mero\s+do\s+documento\s*:\s*\S+/gi, ' ')
-      .replace(/\bNum\.\s*\d+\s*-\s*P[aá]g\.\s*\d+/gi, ' ')
+      .replace(/\b(?:Num|ID)\.\s*\d+\s*-\s*P[aá]g\.\s*\d+/gi, ' ')
+      .replace(/\bEvento\s+\d+,\s+[A-Z0-9_]+,\s+P[aá]gina\s+\d+/gi, ' ')
       .replace(/\b(?:fls?\.?|folhas?|p[aá]g(?:ina)?s?\.?)\s*\d+(?:\s*(?:a|de|\/|-)\s*\d+)?/gi, ' ')
       .replace(/https?:\/\/\S+/gi, ' ')
       .replace(/\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b/g, ' ')
@@ -1437,6 +1449,7 @@
       }
       const pagsInfo = [];
       const pagsEscaneadas = [];
+      const pagsCandidatasCarimbo = [];
       let pagsVazias = 0;
       let pagsAnalisadas = 0;
       let curtoCircuito = false;
@@ -1453,20 +1466,28 @@
             opcoes.paginasTexto.push({ num: i, norm: P.normalizar(txtPag), dig: txtPag.replace(/\D/g, '') });
           }
           const nChars = txtPag.replace(/\s/g, '').length;
-          const nCharsUteis = textoSemCarimboDigital(txtPag).replace(/\s/g, '').length;
+          const txtUtilPag = textoSemCarimboDigital(txtPag);
+          const nCharsUteis = txtUtilPag.replace(/\s/g, '').length;
           charsUteisTotal += nCharsUteis;
           pagsAnalisadas++;
-          if (nCharsUteis < 40) {
-            pagsVazias++;
-            // Só marca para OCR cirúrgico se a página realmente tiver imagem embutida (evita falsos positivos em páginas em branco ou só com carimbo)
-            let temImagem = true;
+          const precisaChecarImg = nCharsUteis < 40 || (totalPags >= 2 && nCharsUteis < 500 && pagsAnalisadas <= 20);
+          let temImagem = false;
+          if (precisaChecarImg) {
+            temImagem = true;
             if (imgOps && imgOps.size && typeof pagina.getOperatorList === 'function') {
               try {
                 const opList = await pagina.getOperatorList();
                 if (opList && opList.fnArray) temImagem = opList.fnArray.some((fn) => imgOps.has(fn));
               } catch (eOp) {}
             }
+          }
+          if (nCharsUteis < 40) {
+            pagsVazias++;
+            // Só marca para OCR cirúrgico se a página realmente tiver imagem embutida (evita falsos positivos em páginas em branco ou só com carimbo)
             if (temImagem) pagsEscaneadas.push(i);
+          } else if (temImagem && totalPags >= 2 && nCharsUteis < 500 && pagsAnalisadas <= 20) {
+            const sigSemDig = P.normalizar(txtUtilPag).replace(/\d+/g, '').replace(/\s+/g, ' ').trim();
+            if (sigSemDig.length >= 20) pagsCandidatasCarimbo.push({ num: i, sig: sigSemDig, chars: nCharsUteis });
           }
           if (pagsInfo.length < 6) pagsInfo.push(nCharsUteis < nChars ? `p${i}:${nChars}(u:${nCharsUteis})` : `p${i}:${nChars}`);
           pagina.cleanup();
@@ -1475,6 +1496,19 @@
         }
         // Curto-circuito: se as 5 primeiras páginas não tiverem texto útil (descontando carimbos digitais), é PDF escaneado
         if (idx === 4 && charsUteisTotal < 40 && totalPags > 5) { curtoCircuito = true; break; }
+      }
+      // Fallback universal: se 2+ páginas com imagem embutida tiverem EXATAMENTE o mesmo texto curto (<500c), trata-se de tarja/carimbo repetido de tribunal sobre scan
+      if (pagsCandidatasCarimbo.length >= 2) {
+        const contSig = new Map();
+        for (const itC of pagsCandidatasCarimbo) contSig.set(itC.sig, (contSig.get(itC.sig) || 0) + 1);
+        for (const itC of pagsCandidatasCarimbo) {
+          if ((contSig.get(itC.sig) || 0) >= 2) {
+            charsUteisTotal = Math.max(0, charsUteisTotal - itC.chars);
+            pagsVazias++;
+            if (!pagsEscaneadas.includes(itC.num)) pagsEscaneadas.push(itC.num);
+          }
+        }
+        pagsEscaneadas.sort((a, b) => a - b);
       }
       if (opcoes && opcoes.detalhe) {
         opcoes.detalhe.pags = totalPags;
@@ -4123,6 +4157,10 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.30', [
+        'Detecção de PDFs escaneados no Projudi/TJPR, eproc, PJe e SEEU: textoSemCarimboDigital agora remove tarjas laterais de assinatura digital ("Documento assinado digitalmente, conforme MP nº 2.200-2/2001, Lei nº 11.419/2006, resolução do Projudi, do TJPR/OE · Validação deste em ... - Identificador: ... · PROJUDI - Processo: ... · JUNTADA DE ..."), somado ao detector universal de tarja repetida entre páginas com imagem (ex.: Termos de Comparecimento manuscritos agora acendem o alerta 🖼️ Páginas com imagem e liberam OCR).',
+        'Telefones de cabeçalho institucional (Fórum / Juizado / Vara / Delegacia / Balcão Virtual) bloqueados no parser quando sem qualificação pessoal, e "Visualizar original" não sobrescreve mais o título real das cartas no Jusbrasil.'
+      ]],
       ['4.7.29', [
         'Parser de Endereços & Nascimento (TJSP e-SAJ / DECISÃO-MANDADO-OFÍCIO): corrigido vazamento que engolia "Juiz(a) de Direito: Dr(a). ... Vistos" no final do endereço — agora corta no fim da UF ("Cidade - UF"), em quebras de parágrafo e em cabeçalhos/rótulos judiciais (sem afetar ruas como "Rua Juiz de Fora" ou "Av. Desembargador").',
         'Data de nascimento: agora captura também o formato "Nascido/Nascida DD/MM/AAAA" e "Nascido(a) DD/MM/AAAA" sem a preposição "em", padrão dos mandados/decisões do TJSP.'
