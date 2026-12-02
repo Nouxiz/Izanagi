@@ -10,7 +10,7 @@
   if (!A) { console.error('[Izanagi] adapters.js não carregou.'); return; }
 
   const TARGET_ORIGIN_LOCAL = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
-  const EH_TRABALHISTA = /(?:^|\.)(?:trt\d{1,2}|tst)\.jus\.br$/i.test(location.hostname || '');
+  const EH_TRABALHISTA = /(?:^|\.)(?:trt\d{1,2}|trtsp|tst)\.jus\.br$/i.test(location.hostname || '');
   const HOSTS_ORIGEM_CONFIADOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com)$/i;
   const HOSTS_DOWNLOAD_CONFIADOS = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
   function ehOriginConfiavel(origin) {
@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.21'; } catch (e) { return '4.7.21'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.22'; } catch (e) { return '4.7.22'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -3957,6 +3957,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.22', [
+        'TRT-2 (Consulta Legada PHP / aplicacoes*.trt2.jus.br) & Portais sem <table>: adicionado AdapterTRT2 dedicado e fallback universal coletarMovsBlocosData no AdapterGenerico para extrair movimentações/datas de layouts Bootstrap em divs/rows/list-group (fim do "0 movs" em consultas legadas do TRT-2 e similares).'
+      ]],
       ['4.7.21', [
         'Midnight Channel (W-A-S-D) — Novo Canal 04 🃏 Velvet 21 & Shuffle: dois modos jogáveis na mesa da Velvet Room com carteira de Yen e recordes salvos — "21 do Igor" (Blackjack de Arcanas com Pedir/Parar/Dobrar 2x/ALL-IN e Blackjack natural 2,5x) e "Olho no Shuffle" (acompanhe a carta dourada ★ WORLD embaralhando cada vez mais rápido, subindo para 4 cartas na sequência!).'
       ]],

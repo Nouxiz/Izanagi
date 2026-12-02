@@ -2442,6 +2442,75 @@
   };
 
   // =========================================================================
+  // 4.8b. ADAPTER TRT-2 (Consulta Legada PHP / SAP-1 - aplicacoes*.trt2.jus.br)
+  // =========================================================================
+  function coletarMovsBlocosData(doc) {
+    if (!doc || !doc.body) return [];
+    const raiz = (typeof doc.querySelector === 'function' && doc.querySelector('main, [role="main"], #conteudo, .container')) || doc.body;
+    const candidatos = Array.from(raiz.querySelectorAll('tr, li, dd, p, section, article, div')).filter((el) => el && !(el.closest && el.closest('#izanagi-panel, header, nav, aside, footer')));
+    const blocos = [];
+    const textos = new Map();
+    const REG_DT = /\b(\d{2}\/\d{2}\/\d{4})\b/;
+    for (const el of candidatos) {
+      if (el.children && el.children.length > 10) continue;
+      const txt = compactar(textoDe(el));
+      if (txt.length < 16 || txt.length > 2200) continue;
+      if (!REG_DT.test(txt)) continue;
+      blocos.push(el);
+      textos.set(el, txt);
+    }
+    const temFilho = new Set();
+    const setBlocos = new Set(blocos);
+    for (const el of blocos) {
+      let p = el.parentElement;
+      while (p && p !== raiz) {
+        if (setBlocos.has(p)) temFilho.add(p);
+        p = p.parentElement;
+      }
+    }
+    const out = [];
+    const vistos = new Set();
+    for (const el of blocos) {
+      if (temFilho.has(el)) continue;
+      const txt = textos.get(el) || '';
+      if (!txt || vistos.has(txt)) continue;
+      const mDt = REG_DT.exec(txt);
+      if (!mDt) continue;
+      vistos.add(txt);
+      out.push({ element: el, el, texto: txt, data: mDt[1] });
+      if (out.length >= 600) break;
+    }
+    return out;
+  }
+
+  const AdapterTRT2 = {
+    id: 'trt2',
+    nome: 'TRT-2 (Consulta Legada)',
+    detectar(loc) {
+      return /(?:^|\.)(?:trt2|trtsp)\.jus\.br$/i.test(loc.hostname)
+        && !/(?:^|[./-])pje/i.test(loc.hostname + loc.pathname);
+    },
+    coletarMovsDom: coletarMovsBlocosData,
+    seletoresMov: [
+      '.list-group-item',
+      '.panel-body .row',
+      '.card-body .row',
+      '[class*="moviment"]',
+      '[class*="andamento"]',
+      'table tbody tr',
+      'table tr'
+    ],
+    seletoresLinkMov: 'a[href]:not([href*="trtmail"]):not([href="#"]), button[onclick]',
+    seletoresAnexos: [
+      'a[href*=".pdf"]',
+      'a[href*="documento"]',
+      'a[href*="inteiro"]',
+      'a[href*="despacho"]',
+      'a[href*="sentenca"]'
+    ]
+  };
+
+  // =========================================================================
   // 4.9. ADAPTER TJMA (Jurisconsult - jurisconsult.tjma.jus.br)
   // =========================================================================
   const AdapterTJMA = {
@@ -2807,6 +2876,7 @@
     id: 'generico',
     nome: 'Tribunal (.jus.br)',
     detectar() { return true; },
+    coletarMovsDom: coletarMovsBlocosData,
     seletoresMov: [
       '#tabelaUltimasMovimentacoes tr', '#tabelaTodasMovimentacoes tr', 'tr.containerMovimentacao',
       '.pje-timeline-item', '.timeline-item', 'table.tabelaMovimentacao tr', 'tr.gridRow',
@@ -2830,7 +2900,7 @@
 
   const ADAPTERS = [
     AdapterJusbrasil, AdapterJuspro, AdapterEscavador,
-    AdapterTJRJ, AdapterTJPA, AdapterTJMT, AdapterTRT5, AdapterTJMA, AdapterTJDFT,
+    AdapterTJRJ, AdapterTJPA, AdapterTJMT, AdapterTRT5, AdapterTRT2, AdapterTJMA, AdapterTJDFT,
     AdapterTJMG, AdapterTJRS, AdapterTJPE, AdapterTJES, AdapterTJSE, AdapterTJAP, AdapterTJPB, AdapterTJRO, AdapterTJBA, AdapterTRF,
     AdapterSEEU, AdapterESAJ, AdapterPJe, AdapterEproc, AdapterProjudi, AdapterGenerico
   ];
