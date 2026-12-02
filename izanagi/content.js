@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.26'; } catch (e) { return '4.7.26'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.27'; } catch (e) { return '4.7.27'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -4041,6 +4041,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.27', [
+        'Otimização de PDFs embutidos (Jusbrasil / e-SAJ / PJe): storage.googleapis.com e S3 movidos para content_script com all_frames:false (zero carregamento dentro do iframe de preview de cartas do Jusbrasil), e qualquer iframe PDF embutido (!EH_JANELA_TOPO) encerra imediatamente — o Izanagi só abre em PDFs abertos em aba própria (TRTs, tribunais, GCS/S3 ou local).'
+      ]],
       ['4.7.26', [
         'Manifest MV3: corrigido padrão de web_accessible_resources para "file:///*" (o Chrome exige path "/*" em web_accessible_resources).'
       ]],
@@ -5215,7 +5218,9 @@
 
   function inicializar() {
     const ehBucketCloud = /(?:^|\.)(?:storage\.googleapis\.com|amazonaws\.com)$/i.test(HOST_EFETIVO);
-    if ((ehBucketCloud || location.protocol === 'file:') && !ehAbaPdfDireto()) return;
+    // Nunca injeta painel dentro de iframes de preview de PDF (ex.: visualizador lateral do Jusbrasil, Pasta Digital e-SAJ, PJe) — só em abas PDF de topo!
+    if (ehAbaPdfDireto() && !EH_JANELA_TOPO) return;
+    if ((ehBucketCloud || location.protocol === 'file:') && (!EH_JANELA_TOPO || !ehAbaPdfDireto())) return;
     adapterAtivo = A.detectarAdapter(location, document);
     IS_TOP = ehFrameHostPainel();
     registrarAtalhoAltJ();
