@@ -2240,6 +2240,116 @@
     detectar(loc) {
       return /consultaprocessual\.tjmt\.jus\.br$/i.test(loc.hostname) || (/\.tjmt\.jus\.br$/i.test(loc.hostname) && !/(?:^|[./-])(?:pje|projudi|eproc|seeu)/i.test(loc.hostname + loc.pathname));
     },
+    lerAnexosInterativos(doc, forcar) {
+      if (!doc) return;
+      try {
+        const win = doc.defaultView || window;
+        if (doc.__izanagiTjmtLendoDocs) return;
+        const estaVisivel = (el) => {
+          if (!el || !el.isConnected || el.closest('#izanagi-panel')) return false;
+          try {
+            const st = win && typeof win.getComputedStyle === 'function' ? win.getComputedStyle(el) : null;
+            if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
+            if (typeof el.getBoundingClientRect === 'function') {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0;
+            }
+          } catch (e) {}
+          return el.offsetParent !== null;
+        };
+        if (forcar) {
+          doc.querySelectorAll('button, a, [role="button"]').forEach((el) => {
+            if (el.__izanagiTjmtDocLido && !el.querySelector('.izanagi-doc-tag') && !(el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains('izanagi-doc-tag'))) {
+              el.__izanagiTjmtDocLido = false;
+            }
+          });
+        }
+        const acharBotoesPdf = () => {
+          const icones = Array.from(doc.querySelectorAll('i.bi-filetype-pdf, i.bi-file-earmark-pdf, [class*="filetype-pdf"], [class*="file-earmark-pdf"], i.fa-file-pdf-o, em.fa-file-pdf-o, [class*="fa-file-pdf"]'));
+          const alvos = [];
+          for (const ic of icones) {
+            const btn = ic.closest('button, a, [role="button"]') || ic;
+            if (!btn || btn.__izanagiTjmtDocLido || !estaVisivel(btn)) continue;
+            if (!alvos.includes(btn)) alvos.push(btn);
+          }
+          return alvos;
+        };
+        const filaInicial = acharBotoesPdf();
+        if (!filaInicial.length) return;
+
+        doc.__izanagiTjmtLendoDocs = true;
+        ocuparDoc(doc, 1);
+        const gen = doc.__izanagiGen || 0;
+        let idx = 0;
+        const tgtOrigin = originSeguro(win);
+        try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: true }, tgtOrigin); } catch (e) {}
+
+        const encerrarTjmtDocs = () => {
+          if ((doc.__izanagiGen || 0) === gen) {
+            doc.__izanagiTjmtLendoDocs = false;
+            ocuparDoc(doc, -1);
+            setTimeout(() => {
+              if (docVivo(doc, gen) && !doc.__izanagiTjmtLendoDocs) doc.__izanagiTjmtDocAtual = null;
+            }, 2500);
+            setTimeout(() => {
+              if ((doc.__izanagiGen || 0) === gen) {
+                try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: false }, tgtOrigin); } catch (e) {}
+              }
+            }, 3500);
+          }
+        };
+
+        const abrirProximoPdf = () => {
+          try {
+            const fila = docVivo(doc, gen) ? acharBotoesPdf() : [];
+            if (!fila.length || idx >= 60) {
+              encerrarTjmtDocs();
+              return;
+            }
+            try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_PING' }, tgtOrigin); } catch (e) {}
+            const alvo = fila[0];
+            alvo.__izanagiTjmtDocLido = true;
+            idx++;
+
+            const linhaMov = alvo.closest('tr, li, .timeline-item, .accordion-item, .list-group-item, .card, div') || alvo.parentElement;
+            const txtLinha = linhaMov ? compactar(textoDe(linhaMov)).slice(0, 160) : '';
+            const mData = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(txtLinha);
+            const txtBtn = compactar(textoDe(alvo));
+
+            doc.__izanagiTjmtDocAtual = {
+              titulo: txtBtn || 'Documento TJMT',
+              data: mData ? mData[1] : null,
+              elLink: alvo,
+              elLinha: linhaMov,
+              ts: Date.now(),
+              pdfRecebido: false
+            };
+
+            clicarSeguro(alvo, win);
+
+            const tInicio = Date.now();
+            const aguardarPdf = () => {
+              try {
+                if (!docVivo(doc, gen)) { abrirProximoPdf(); return; }
+                const recebeu = !!(doc.__izanagiTjmtDocAtual && doc.__izanagiTjmtDocAtual.pdfRecebido);
+                if (!recebeu && (Date.now() - tInicio) < 2200) {
+                  setTimeout(aguardarPdf, 180);
+                  return;
+                }
+                setTimeout(abrirProximoPdf, 260);
+              } catch (e) {
+                encerrarTjmtDocs();
+              }
+            };
+            setTimeout(aguardarPdf, 380);
+          } catch (e) {
+            encerrarTjmtDocs();
+          }
+        };
+
+        setTimeout(abrirProximoPdf, 350);
+      } catch (e) {}
+    },
     seletoresMov: [
       '[class*="moviment"] tr',
       '[class*="moviment"] li',
@@ -2903,6 +3013,8 @@
       doc.__izanagiTjpaDocAtual = null;
       doc.__izanagiTjmaLendoDocs = false;
       doc.__izanagiTjmaDocAtual = null;
+      doc.__izanagiTjmtLendoDocs = false;
+      doc.__izanagiTjmtDocAtual = null;
       doc.__izanagiProjudiLendo = false;
       doc.__izanagiProjudiMovAtual = null;
       if (doc.__izanagiPjeClicados && doc.__izanagiPjeClicados.clear) doc.__izanagiPjeClicados.clear();
@@ -2916,6 +3028,7 @@
           if (el.__izanagiAtoLido) el.__izanagiAtoLido = false;
           if (el.__izanagiPdfLido) el.__izanagiPdfLido = false;
           if (el.__izanagiTjmaDocLido) el.__izanagiTjmaDocLido = false;
+          if (el.__izanagiTjmtDocLido) el.__izanagiTjmtDocLido = false;
           if (el.__izanagiProjudiExp) el.__izanagiProjudiExp = false;
           if (el.__izanagiTjpeExp) el.__izanagiTjpeExp = false;
         });

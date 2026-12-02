@@ -127,7 +127,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.17'; } catch (e) { return '4.7.17'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.18'; } catch (e) { return '4.7.18'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -844,6 +844,8 @@
       dItem.__izanagiTjpaDocAtual = null;
       dItem.__izanagiTjmaLendoDocs = false;
       dItem.__izanagiTjmaDocAtual = null;
+      dItem.__izanagiTjmtLendoDocs = false;
+      dItem.__izanagiTjmtDocAtual = null;
       dItem.__izanagiPjePaginando = false;
       dItem.__izanagiPjeLendoDocs = false;
       dItem.__izanagiPjeDocAtual = null;
@@ -2474,8 +2476,11 @@
     if (IS_TOP && ehTjmtRetorno()) {
       // No TJMT (/consulta-retorno), a lista de resultados ("Ver processo completo") fica no DOM atrás do detalhe aberto;
       // nunca raspa document.body para evitar misturar outros processos da pesquisa — os dados vêm limpos da API ProcessosJudiciais/{cnj}/{id}
+      // e os PDFs das decisões/sentenças vêm dos botões bi-filetype-pdf dentro do detalhe aberto
       if (!tjmtDetalheAtivo) {
         setStatus('Lista TJMT — clique em "Ver processo completo" para extrair o processo.');
+      } else if (forcar || (opts.autoAnexos && !EH_TRABALHISTA)) {
+        dispararInterativos(!!forcar);
       }
       agendarUI();
       return;
@@ -2676,9 +2681,10 @@
         if (!uOk) return;
         if (document.__izanagiJbDocAtual) document.__izanagiJbDocAtual.urlRecebida = true;
         if (document.__izanagiTjmaDocAtual) document.__izanagiTjmaDocAtual.pdfRecebido = true;
+        if (document.__izanagiTjmtDocAtual) document.__izanagiTjmtDocAtual.pdfRecebido = true;
         const cdPop = extrairCdDoc(d.url);
         const existentePop = obterMetaDoc(d.url, cdPop);
-        const ctxAtivo = document.__izanagiJbDocAtual || document.__izanagiPjeDocAtual || document.__izanagiTjpaDocAtual || document.__izanagiTjmaDocAtual || document.__izanagiTjrjAtoAtual || null;
+        const ctxAtivo = document.__izanagiJbDocAtual || document.__izanagiPjeDocAtual || document.__izanagiTjpaDocAtual || document.__izanagiTjmaDocAtual || document.__izanagiTjmtDocAtual || document.__izanagiTjrjAtoAtual || null;
         // Se já temos título oficial do catálogo para este hash, preserva título/data mas ainda vincula elLink/elLinha do card clicado para colar o selo!
         const ctxPopFresco = !!(ctxAtivo && (!ctxAtivo.ts || (Date.now() - ctxAtivo.ts < 3000)));
         const infoPop = (existentePop && existentePop.tituloOficial)
@@ -2698,12 +2704,14 @@
             if (rReq && rAtual && rReq !== rAtual) return;
           } catch (e) {}
         }
-        // Bloqueia endpoints de catálogo, autenticação, captcha e listagem por parte/advogado (ex.: TJPE /api/comarcas, TJMA /v1/util/comarcas, keycloak.json, Projudi MovimentacaoTipoMovimentacaoTipoClasse)
-        if (/\/v\d+\/util\/(?:gera_captcha|site_infos|comarcas|classes|assuntos|orgaos)|gera_captcha|\/recaptcha\/|keycloak\.json|MovimentacaoTipoMovimentacaoTipoClasse|\/api\/(?:comarcas|classes|assuntos|captcha|pingauth|municipios|orgaos|varas|tribunais|estados|ufs|dominios|tabelas|config(?:uracoes)?|versao|parametros|disponibilidade|auth|token|sessao|parte|advogado)(?:[/?#]|$)/i.test(d.url || '')) return;
+        // Bloqueia endpoints de catálogo, autenticação, captcha e listagem por parte/advogado (ex.: TJPE /api/comarcas, TJMA /v1/util/comarcas, TJMT portal-template/comarcas.json, keycloak.json, Projudi MovimentacaoTipoMovimentacaoTipoClasse)
+        if (/\/v\d+\/util\/(?:gera_captcha|site_infos|comarcas|classes|assuntos|orgaos)|\/portal-template\/|\/assets\/data\/comarcas\.json|gera_captcha|\/recaptcha\/|keycloak\.json|MovimentacaoTipoMovimentacaoTipoClasse|\/api\/(?:comarcas|classes|assuntos|captcha|pingauth|municipios|orgaos|varas|tribunais|estados|ufs|dominios|tabelas|config(?:uracoes)?|versao|parametros|disponibilidade|auth|token|sessao|parte|advogado)(?:[/?#]|$)/i.test(d.url || '')) return;
         const mTjmt = /\/ProcessosJudiciais\/(\d{20})\/\d+/i.exec(d.url || '');
+        const mTjmtDoc = /hellsgate\.tjmt\.jus\.br\/.*(?:documento|arquivo|anexo|peca|pdf|inteiroteor|download|binario)/i.test(d.url || '')
+          || (tjmtDetalheAtivo && typeof d.texto === 'string' && d.texto.includes('JVBERi0'));
         const mTjma = /apijuris\.tjma\.jus\.br\/v\d+\/(?:pg|sg)\/processos\b/i.test(d.url || '');
-        // No TJMT /consulta-retorno, ignora payloads de listagem/pesquisa (que trazem vários processos) e aceita só o detalhe ProcessosJudiciais/{cnj}/{id} ou PDF
-        if (IS_TOP && ehTjmtRetorno() && !mTjmt && d.kind !== 'pdf') return;
+        // No TJMT /consulta-retorno, ignora payloads de listagem/pesquisa (que trazem vários processos) e aceita só o detalhe ProcessosJudiciais/{cnj}/{id}, PDFs ou anexos do detalhe
+        if (IS_TOP && ehTjmtRetorno() && !mTjmt && !mTjmtDoc && d.kind !== 'pdf') return;
         if (IS_TOP && ehPaginaDeLista() && !forcarLeituraLista && !mTjmt && !mTjma) return;
         const sidNet = sessaoId;
         let texto = '';
@@ -2712,7 +2720,7 @@
         const ehGraphqlMeta = /graphql|apollo-batch|clarity\.ms/i.test(d.url || '');
         const docAtivoCtx = ehGraphqlMeta
           ? null
-          : (document.__izanagiJbDocAtual || document.__izanagiPjeDocAtual || document.__izanagiTjpaDocAtual || document.__izanagiTjmaDocAtual || document.__izanagiTjrjAtoAtual || null);
+          : (document.__izanagiJbDocAtual || document.__izanagiPjeDocAtual || document.__izanagiTjpaDocAtual || document.__izanagiTjmaDocAtual || document.__izanagiTjmtDocAtual || document.__izanagiTjrjAtoAtual || null);
         const ctxFresco = !!(docAtivoCtx && (!docAtivoCtx.ts || (Date.now() - docAtivoCtx.ts < 4500)));
         const exNet = obterMetaDoc(d.url, cdDoc);
         const metaNet = (ehAjaxTela || ehGraphqlMeta)
@@ -2725,6 +2733,7 @@
         if (d.kind === 'pdf') {
           if (document.__izanagiTjpaDocAtual) document.__izanagiTjpaDocAtual.pdfRecebido = true;
           if (document.__izanagiTjmaDocAtual) document.__izanagiTjmaDocAtual.pdfRecebido = true;
+          if (document.__izanagiTjmtDocAtual) document.__izanagiTjmtDocAtual.pdfRecebido = true;
           texto = await pdfParaTexto(d.buffer, metaNet);
           if (sidNet !== sessaoId) return;
           if (metaNet && typeof metaNet === 'object') {
@@ -2813,6 +2822,12 @@
             tjmtDetalheAtivo = true;
           }
           extrairMovsJsonApi(d.texto, 'Movimentação TJMT');
+          if (opts.autoAnexos && !EH_TRABALHISTA) {
+            const sidTjmt = sessaoId;
+            setTimeout(() => {
+              if (sidTjmt === sessaoId && tjmtDetalheAtivo) dispararInterativos(false);
+            }, 750);
+          }
         }
         // TJMA Jurisconsult API (apijuris.tjma.jus.br/v1/pg|sg/processos): identifica troca de processo na SPA e extrai movimentações/datas do JSON
         if (mTjma && IS_TOP) {
@@ -2833,6 +2848,8 @@
           const mB64Pdf = /"(?:arquivo|conteudo|pdf|bytes|documento|base64)"\s*:\s*"(JVBERi0[A-Za-z0-9+/=]{100,})"/i.exec(d.texto || '');
           if (mB64Pdf) {
             try {
+              if (document.__izanagiTjmtDocAtual) document.__izanagiTjmtDocAtual.pdfRecebido = true;
+              if (document.__izanagiTjmaDocAtual) document.__izanagiTjmaDocAtual.pdfRecebido = true;
               const bufPdf = b64ParaArrayBuffer(mB64Pdf[1]);
               const metaTjrj = ctxFresco ? registrarMetaDoc(Object.assign({ url: d.url, pdfUrl: d.url }, docAtivoCtx)) : metaNet;
               const txtPdfB64 = await pdfParaTexto(bufPdf, metaTjrj);
@@ -3410,7 +3427,7 @@
     const logRede = diagMain.log || [];
     const gqlLog = diagMain.gql || [];
 
-    const SEL_INTERATIVOS_DIAG = 'em.fa-file-pdf-o, i.fa-file-pdf-o, mat-icon, [role="button"], a[href="javascript:void(0)"], a[href="javascript://nop/"], #TabelaArquivos a[onclick], #TabelaArquivos img[onclick], #TabelaArquivos i[onclick], #TabelaArquivos span[onclick], #TabelaArquivos button, #TabelaArquivos input[type="image"], #TabelaArquivos i.fa';
+    const SEL_INTERATIVOS_DIAG = 'em.fa-file-pdf-o, i.fa-file-pdf-o, i.bi-filetype-pdf, [class*="filetype-pdf"], mat-icon, [role="button"], a[href="javascript:void(0)"], a[href="javascript://nop/"], #TabelaArquivos a[onclick], #TabelaArquivos img[onclick], #TabelaArquivos i[onclick], #TabelaArquivos span[onclick], #TabelaArquivos button, #TabelaArquivos input[type="image"], #TabelaArquivos i.fa';
     const interativos = docs.reduce((acc, dItem) => acc + (dItem && dItem.querySelectorAll ? dItem.querySelectorAll(SEL_INTERATIVOS_DIAG).length : 0), 0);
     const totalCampos = P.TIPOS.reduce((acc, t) => acc + P.listar(repo, t).length, 0);
 
@@ -3831,6 +3848,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.18', [
+        'TJMT (Consulta Processual /consulta-retorno): adicionada leitura interativa automática dos PDFs de Decisão/Sentença/Despacho (botões bi-filetype-pdf) dentro do detalhe aberto, mantendo o isolamento total contra a lista de resultados no fundo, além de filtrar /portal-template/ e assets/data/comarcas.json.'
+      ]],
       ['4.7.17', [
         'Jusbrasil / Juspro (anexos .html do PJe no GCS/S3): corrigido definitivamente o vazamento de HTTP 403 em storage.googleapis.com/pje/... — AdapterJusbrasil e AdapterJuspro não resolvem mais <iframe src="/pje/..."> relativos dentro de HTML arquivado em bucket cloud, e baixar() bloqueia endpoints .seam/.do/.jsp sobre GCS/S3.'
       ]],
