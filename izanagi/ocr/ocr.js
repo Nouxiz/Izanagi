@@ -456,14 +456,17 @@ async function executarOcrPdf(msg) {
     }
     await Promise.all(tarefas);
 
+    const paginasTexto = listaPags
+      .map((num, idx) => ({ num, texto: partes[idx] || '' }))
+      .filter((x) => x.texto);
     const textoFinal = partes.filter(Boolean).join('\n\n');
     if (cancelados.has(reqId)) {
-      return { ok: false, cancelado: true, texto: textoFinal, pagsOcr, totalPags };
+      return { ok: false, cancelado: true, texto: textoFinal, paginasTexto, pagsOcr, totalPags };
     }
     if (!textoFinal.trim() && ultimoErro) {
       return { ok: false, error: ultimoErro, pagsOcr, totalPags };
     }
-    return { ok: true, texto: textoFinal, pagsOcr, totalPags };
+    return { ok: true, texto: textoFinal, paginasTexto, pagsOcr, totalPags };
   } catch (e) {
     return { ok: false, error: (e && e.message) || 'erro OCR' };
   } finally {

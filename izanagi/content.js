@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.27'; } catch (e) { return '4.7.27'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.28'; } catch (e) { return '4.7.28'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -966,6 +966,7 @@
     try { window.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: false, reset: true }, TARGET_ORIGIN_LOCAL); } catch (e) {}
     tjmtDetalheAtivo = false;
     pdfAbaLidoUrl = '';
+    paginasPdfAba = [];
     stats.movs = stats.telas = stats.pdfs = stats.escaneados = stats.falhas = 0; stats.urlsFalhas.length = 0;
     processo = '';
     processoUrl = '';
@@ -984,7 +985,52 @@
   const URL_NAO_PDF = /carregarMovimentacoesAjax\.do|ajaxUtils\.do|carregarApensos|carregarPartes|\/(?:show|open|busca|consulta|lista|index)\.do(?:$|[?#])|\/listView\.seam(?:$|[?#])/i;
   const URL_INTERNA_NAO_ABRIVEL = /acessar_documento_implementacao|\/pastadigital\/get(?:PDF|RTF)\.do|\/api\/|\/rest\/|graphql|apollo-batch|hellsgate\.|consulta-processual-unificada-prd\.tjpa\.jus\.br\/|\/binario(?:\/|\?|$)/i;
 
+  let paginasPdfAba = []; // [{ num, norm, dig }] — índice por página quando o Izanagi roda direto em uma aba PDF
+
+  function acharPaginaNoPdfAba(valor, ctx) {
+    if (!paginasPdfAba.length) return 0;
+    const ctxNorm = P.normalizar(ctx || '');
+    const valNorm = P.normalizar(valor || '');
+    const valDig = String(valor || '').replace(/\D/g, '');
+    const trechoCentro = ctxNorm.length > 35
+      ? ctxNorm.slice(Math.max(0, Math.floor(ctxNorm.length / 2) - 22), Math.floor(ctxNorm.length / 2) + 22).trim()
+      : ctxNorm;
+    const trechoInicio = ctxNorm.slice(0, 40).trim();
+    if (trechoCentro.length >= 10) {
+      const p1 = paginasPdfAba.find((pg) => pg.norm.includes(trechoCentro));
+      if (p1) return p1.num;
+    }
+    if (trechoInicio.length >= 10) {
+      const p2 = paginasPdfAba.find((pg) => pg.norm.includes(trechoInicio));
+      if (p2) return p2.num;
+    }
+    if (valNorm.length >= 4) {
+      const p3 = paginasPdfAba.find((pg) => pg.norm.includes(valNorm));
+      if (p3) return p3.num;
+    }
+    if (valDig.length >= 7) {
+      const p4 = paginasPdfAba.find((pg) => pg.dig && pg.dig.includes(valDig));
+      if (p4) return p4.num;
+    }
+    return 0;
+  }
+
+  function irParaPaginaPdfAba(pag) {
+    if (!pag || pag < 1) return;
+    const alvoHash = '#page=' + pag;
+    try {
+      if (location.hash === alvoHash) {
+        location.hash = 'p=' + pag;
+        setTimeout(() => { try { location.hash = 'page=' + pag; } catch (e) {} }, 25);
+      } else {
+        location.hash = 'page=' + pag;
+      }
+    } catch (e) {}
+  }
+
   function obterUrlAberturaDoc(d, f) {
+    if (ehAbaPdfDireto()) return null;
+    const urlPaginaSemHash = (location.href || '').split('#')[0];
     const cand = [];
     if (d && d.url) cand.push(d.url);
     if (f && f.url) cand.push(f.url);
@@ -992,8 +1038,10 @@
     if (f && f.pdfUrl) cand.push(f.pdfUrl);
     for (const u of cand) {
       if (!u || !ehUrlSegura(u) || URL_NAO_PDF.test(u) || URL_INTERNA_NAO_ABRIVEL.test(u)) continue;
+      if (u.split('#')[0] === urlPaginaSemHash) continue;
       try {
         const p = new URL(u, location.href);
+        if ((p.origin + p.pathname + p.search) === urlPaginaSemHash) continue;
         if (p.origin === location.origin && p.pathname === location.pathname && !p.search) continue;
       } catch (e) { continue; }
       return u;
@@ -1003,6 +1051,19 @@
 
   function irParaCarta(fonte, abrirNoFrame) {
     if (!fonte) return;
+    if (IS_TOP && ehAbaPdfDireto()) {
+      const pag = acharPaginaNoPdfAba(fonte.valor, fonte.ctx);
+      if (typeof fonte.abrirCtx === 'function') {
+        try { fonte.abrirCtx(pag); } catch (e) {}
+      }
+      if (pag > 0) {
+        irParaPaginaPdfAba(pag);
+        setStatus(`📄 Página ${pag} do PDF` + (fonte.valor ? ` — use Ctrl+F para destacar "${String(fonte.valor).slice(0, 36)}"` : ' — use Ctrl+F para localizar o trecho exato'));
+      } else {
+        setStatus('📄 Trecho exibido no painel (PDF já aberto nesta aba — use Ctrl+F para buscar no visualizador).');
+      }
+      return;
+    }
     const d = obterMetaDoc(fonte.url || fonte.pdfUrl, fonte.cdDoc);
     let alvo = null;
 
@@ -1388,6 +1449,9 @@
           const conteudo = await pagina.getTextContent();
           const txtPag = conteudo.items.map((it) => it.str + (it.hasEOL ? '\n' : ' ')).join('');
           partes.push(txtPag);
+          if (opcoes && Array.isArray(opcoes.paginasTexto)) {
+            opcoes.paginasTexto.push({ num: i, norm: P.normalizar(txtPag), dig: txtPag.replace(/\D/g, '') });
+          }
           const nChars = txtPag.replace(/\s/g, '').length;
           const nCharsUteis = textoSemCarimboDigital(txtPag).replace(/\s/g, '').length;
           charsUteisTotal += nCharsUteis;
@@ -1776,6 +1840,21 @@
           item.metaDoc.lido = true;
           if (item.metaDoc.url) cache.set(chaveCacheUrl(item.metaDoc.url), pTextoOcr);
           atualizarBadgeNaPagina(item.metaDoc);
+        }
+        if (ehAbaPdfDireto() && Array.isArray(res.paginasTexto) && res.paginasTexto.length) {
+          for (const pgOcr of res.paginasTexto) {
+            if (!pgOcr || !pgOcr.num || !pgOcr.texto) continue;
+            const existente = paginasPdfAba.find((x) => x.num === pgOcr.num);
+            const normO = P.normalizar(pgOcr.texto);
+            const digO = String(pgOcr.texto).replace(/\D/g, '');
+            if (existente) {
+              existente.norm = (existente.norm ? existente.norm + ' ' : '') + normO;
+              existente.dig = (existente.dig || '') + digO;
+            } else {
+              paginasPdfAba.push({ num: pgOcr.num, norm: normO, dig: digO });
+            }
+          }
+          paginasPdfAba.sort((a, b) => a.num - b.num);
         }
         ingerir(res.texto, 'pdf', {
           url: item.url,
@@ -2466,9 +2545,10 @@
   let pdfAbaLidoUrl = '';
   async function lerPdfDaAbaAtual(forcar) {
     if (!ehAbaPdfDireto()) return;
-    const uAtual = location.href;
+    const uAtual = (location.href || '').split('#')[0];
     if (!forcar && pdfAbaLidoUrl === uAtual) return;
     pdfAbaLidoUrl = uAtual;
+    paginasPdfAba = [];
     const sid = sessaoId;
     const nomeArq = (() => {
       try {
@@ -2504,8 +2584,10 @@
       agendarUI();
       return;
     }
-    const txt = await pdfParaTexto(buf, metaAba);
+    const paginasColetadas = [];
+    const txt = await pdfParaTexto(buf, metaAba, { paginasTexto: paginasColetadas });
     if (sid !== sessaoId) return;
+    paginasPdfAba = paginasColetadas;
     if (metaAba && ((txt && txt.trim().length >= 10) || !metaAba.escaneado)) metaAba.lido = true;
     entregar(txt || '', 'pdf', {
       url: uAtual,
@@ -3325,7 +3407,7 @@
 
       const card = h('div', {
         class: 'jr-card',
-        onclick: () => irParaCarta({ url: m.pdfUrl, pdfUrl: d && d.pdfUrl, cdDoc: m.cdDoc, rotulo: nomeCarta, elLinha: m.element, ctx: trecho })
+        onclick: () => irParaCarta({ url: m.pdfUrl, pdfUrl: d && d.pdfUrl, cdDoc: m.cdDoc, rotulo: nomeCarta, elLinha: m.element, valor: termo, ctx: trecho })
       },
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px' },
           h('span', { class: 'izanagi-badge ' + (noPdf ? 'badge-cpf' : 'badge-mae') }, noPdf ? '📄 MATCH NA CARTA/PDF' : '📌 MATCH NA MOVIMENTAÇÃO'),
@@ -3337,8 +3419,8 @@
         h('div', { style: 'display:flex;gap:8px;margin-top:4px' },
           h('a', {
             href: '#',
-            onclick: (e) => { e.preventDefault(); e.stopPropagation(); irParaCarta({ url: m.pdfUrl, pdfUrl: d && d.pdfUrl, cdDoc: m.cdDoc, rotulo: nomeCarta, elLinha: m.element, ctx: trecho }); }
-          }, '🎯 Ir para a linha na página'),
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); irParaCarta({ url: m.pdfUrl, pdfUrl: d && d.pdfUrl, cdDoc: m.cdDoc, rotulo: nomeCarta, elLinha: m.element, valor: termo, ctx: trecho }); }
+          }, ehAbaPdfDireto() ? '📄 Ir para a página no PDF' : '🎯 Ir para a linha na página'),
           hrefPdfSafe ? h('a', {
             href: hrefPdfSafe,
             target: '_blank',
@@ -3372,7 +3454,7 @@
       const pdfMemSafe = (!dMem || dMem.lido) ? obterUrlAberturaDoc(dMem, docLido) : null;
       const cardMem = h('div', {
         class: 'jr-card',
-        onclick: () => irParaCarta({ url: docLido.url, pdfUrl: docLido.pdfUrl, cdDoc: docLido.cdDoc, rotulo: docLido.rotulo, elLinha: docLido.elLinha, ctx: trechoMem })
+        onclick: () => irParaCarta({ url: docLido.url, pdfUrl: docLido.pdfUrl, cdDoc: docLido.cdDoc, rotulo: docLido.rotulo, elLinha: docLido.elLinha, valor: termo, ctx: trechoMem })
       },
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px' },
           h('span', { class: 'izanagi-badge badge-cpf' }, '⚡ MATCH NO PDF LIDO'),
@@ -3384,8 +3466,8 @@
         h('div', { style: 'display:flex;gap:8px;margin-top:4px' },
           h('a', {
             href: '#',
-            onclick: (e) => { e.preventDefault(); e.stopPropagation(); irParaCarta({ url: docLido.url, pdfUrl: docLido.pdfUrl, cdDoc: docLido.cdDoc, rotulo: docLido.rotulo, elLinha: docLido.elLinha, ctx: trechoMem }); }
-          }, '🎯 Destacar na página'),
+            onclick: (e) => { e.preventDefault(); e.stopPropagation(); irParaCarta({ url: docLido.url, pdfUrl: docLido.pdfUrl, cdDoc: docLido.cdDoc, rotulo: docLido.rotulo, elLinha: docLido.elLinha, valor: termo, ctx: trechoMem }); }
+          }, ehAbaPdfDireto() ? '📄 Ir para a página no PDF' : '🎯 Destacar na página'),
           pdfMemSafe ? h('a', {
             href: pdfMemSafe,
             target: '_blank',
@@ -3427,7 +3509,7 @@
     const ehPronto = !txt || /^Status:\s*pronto\.?$/i.test(txt);
     ui.status.hidden = ehPronto;
     // Mensagens transitórias (feedback de clique/busca/interrupção/limpeza) somem após 5s para não travar avisos reais
-    if (!ehPronto && !/^Status:\s/i.test(txt) && /^(?:Dados limpos|Varredura interrompida|Concluído:|✅ OCR concluído|⚠️ OCR |Histórico de vínculos|Destacado na tela|Não foi possível|Termo de busca|Carta em segredo)/i.test(txt)) {
+    if (!ehPronto && !/^Status:\s/i.test(txt) && /^(?:Dados limpos|Varredura interrompida|Concluído:|✅ OCR concluído|⚠️ OCR |Histórico de vínculos|Destacado na tela|📄 Página|📄 Trecho|Não foi possível|Termo de busca|Carta em segredo)/i.test(txt)) {
       statusAutoTimer = setTimeout(() => {
         statusAutoTimer = null;
         if (ui.status && ui.status.textContent === txt) {
@@ -4041,6 +4123,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.28', [
+        'Navegação direta dentro de abas PDF: clicar em qualquer confirmação, chip do Velvet ou resultado de busca não abre mais uma segunda aba duplicada do PDF — agora pula direto para a página exata (#page=N) no visualizador atual, exibe "· pág. N" no chip e abre automaticamente o trecho encontrado no painel (inclusive após OCR local).'
+      ]],
       ['4.7.27', [
         'Otimização de PDFs embutidos (Jusbrasil / e-SAJ / PJe): storage.googleapis.com e S3 movidos para content_script com all_frames:false (zero carregamento dentro do iframe de preview de cartas do Jusbrasil), e qualquer iframe PDF embutido (!EH_JANELA_TOPO) encerra imediatamente — o Izanagi só abre em PDFs abertos em aba própria (TRTs, tribunais, GCS/S3 ou local).'
       ]],
@@ -4481,10 +4566,18 @@
   const olhosAbertos = new Map();
   let docMetaVer = 0;
 
-  function chipFonte(f) {
+  function chipFonte(f, valorExtra) {
     const d = obterMetaDoc(f.url || f.pdfUrl, f.cdDoc);
-    const rot = (d && montarRotuloFonte(d, f.tipo)) || f.rotulo || 'Documento';
-    return h('span', { class: 'jr-src-chip ' + (f.tipo === 'tela' ? 'tela' : 'pdf'), title: 'Clique para destacar este documento na página', onclick: () => irParaCarta(f) }, (f.tipo === 'tela' ? '🖥️ ' : '📄 ') + rot);
+    const pagPdf = ehAbaPdfDireto() ? acharPaginaNoPdfAba(valorExtra || (f && f.valor), f && f.ctx) : 0;
+    const rot = ((d && montarRotuloFonte(d, f.tipo)) || f.rotulo || 'Documento') + (pagPdf > 0 ? ` · pág. ${pagPdf}` : '');
+    const fAlvo = valorExtra ? Object.assign({}, f, { valor: valorExtra }) : f;
+    return h('span', {
+      class: 'jr-src-chip ' + (f.tipo === 'tela' ? 'tela' : 'pdf'),
+      title: ehAbaPdfDireto()
+        ? (pagPdf > 0 ? `Clique para ir à página ${pagPdf} do PDF` : 'Clique para localizar no PDF atual')
+        : 'Clique para destacar este documento na página',
+      onclick: () => irParaCarta(fAlvo)
+    }, (f.tipo === 'tela' ? '🖥️ ' : '📄 ') + rot);
   }
   function montarFontesRecolhiveis(fontes, chaveExpand, limite, renderChipFn) {
     const wrap = h('div', { class: 'jr-sources' });
@@ -4515,7 +4608,7 @@
       h('div', { class: 'jr-item' },
         h('span', { class: 'jr-item-val' }, valor, extra || null),
         h('button', { class: 'jr-copy', title: 'Copiar', onclick: (e) => copiar(valor, rotulo, e.currentTarget) }, '⧉')),
-      fontes && fontes.length ? montarFontesRecolhiveis(fontes, 'esc|' + rotulo + '|' + valor.slice(0, 40), 3, (f) => chipFonte(f)) : null);
+      fontes && fontes.length ? montarFontesRecolhiveis(fontes, 'esc|' + rotulo + '|' + valor.slice(0, 40), 3, (f) => chipFonte(f, valor)) : null);
   }
   // Junta o que foi lido em todos os anexos (o mais recente primeiro).
   function consolidarEscrivao() {
@@ -4888,7 +4981,7 @@
                 botoesPuloCNJ(ap.numero))),
             h('button', { class: 'jr-copy', title: 'Copiar (Shift+clique: só dígitos)', onclick: (e) => copiar(e.shiftKey ? ap.numero.replace(/\D/g, '') : ap.numero, e.shiftKey ? 'Apenso (só dígitos)' : 'Processo apenso', e.currentTarget) }, '⧉')),
           ap.trecho ? h('div', { class: 'jr-muted', style: 'font-size:10px;line-height:1.3' }, ap.origemCapa ? ap.trecho : `…${ap.trecho}…`) : null,
-          fontes && fontes.length ? montarFontesRecolhiveis(fontes, 'ap|' + ap.numero, 3, (f) => chipFonte(f)) : null))
+          fontes && fontes.length ? montarFontesRecolhiveis(fontes, 'ap|' + ap.numero, 3, (f) => chipFonte(f, ap.numero)) : null))
       ] : h('div', { class: 'jr-muted' }, 'Nenhum localizado ainda')));
     return caixas;
   }
@@ -4971,7 +5064,7 @@
       }
     }
 
-    const novaRepo = 'r' + repoVer + '§m' + docMetaVer + '§' + processo;
+    const novaRepo = 'r' + repoVer + '§m' + docMetaVer + '§p' + paginasPdfAba.length + '§' + processo;
     if (ui.aba !== 'dados' || novaRepo === sigRepo) return;
     sigRepo = novaRepo;
     ui.secoes.textContent = '';
@@ -5002,12 +5095,21 @@
           || fontes[0];
         const chaveItem = tipo + '|' + it.v;
         const ctxBox = h('div', { class: 'jr-ctx-box', hidden: true });
+        const ehPdfAbaAtual = ehAbaPdfDireto();
+        const abrirCtxItem = (chaveOlhoAlvo, rotAlvo, ctxAlvo) => {
+          if (!ctxAlvo) return;
+          ctxBox.dataset.src = chaveOlhoAlvo;
+          ctxBox.textContent = `[${rotAlvo}] …${ctxAlvo}…`;
+          ctxBox.hidden = false;
+          olhosAbertos.set(chaveItem, chaveOlhoAlvo);
+        };
         const criarChipFonteDado = (f, idxF) => {
           const d = obterMetaDoc(f.url || f.pdfUrl, f.cdDoc);
           const linkPdf = (!d || d.lido) ? obterUrlAberturaDoc(d, f) : null;
-          const rotuloChip = (d && montarRotuloFonte(d, f.tipo)) || f.rotulo;
-          const ehDoc = !/^Capa\s*\//i.test(rotuloChip || '') && !!(f.url || f.pdfUrl || f.cdDoc || f.tipo === 'pdf');
           const ctxFonte = f.ctx || it.ctx || '';
+          const pagPdfAba = ehPdfAbaAtual ? acharPaginaNoPdfAba(it.v, ctxFonte) : 0;
+          const rotuloChip = ((d && montarRotuloFonte(d, f.tipo)) || f.rotulo) + (pagPdfAba > 0 ? ` · pág. ${pagPdfAba}` : '');
+          const ehDoc = !/^Capa\s*\//i.test(rotuloChip || '') && !!(f.url || f.pdfUrl || f.cdDoc || f.tipo === 'pdf');
           const chaveOlho = String(idxF);
           if (ctxFonte && olhosAbertos.get(chaveItem) === chaveOlho) {
             ctxBox.dataset.src = chaveOlho;
@@ -5017,8 +5119,14 @@
           return h('span', { style: 'display:inline-flex;align-items:center;gap:2px;max-width:100%' },
             h('span', {
               class: 'jr-src-chip ' + (ehDoc ? 'pdf' : 'tela'),
-              title: `Clique para destacar "${rotuloChip}" na página` + (ctxFonte ? `\nTrecho: …${ctxFonte}…` : ''),
-              onclick: () => irParaCarta(Object.assign({}, f, { valor: it.v, ctx: ctxFonte }))
+              title: (ehPdfAbaAtual
+                ? (pagPdfAba > 0 ? `Clique para ir à página ${pagPdfAba} do PDF e ver o trecho` : 'Clique para ver o trecho no PDF atual')
+                : `Clique para destacar "${rotuloChip}" na página`) + (ctxFonte ? `\nTrecho: …${ctxFonte}…` : ''),
+              onclick: () => irParaCarta(Object.assign({}, f, {
+                valor: it.v,
+                ctx: ctxFonte,
+                abrirCtx: () => abrirCtxItem(chaveOlho, rotuloChip, ctxFonte)
+              }))
             }, (ehDoc ? '📄 ' : '🖥️ ') + rotuloChip),
             ctxFonte ? h('button', {
               class: 'jr-src-eye',
@@ -5031,10 +5139,7 @@
                   olhosAbertos.delete(chaveItem);
                   return;
                 }
-                ctxBox.dataset.src = chaveOlho;
-                ctxBox.textContent = `[${rotuloChip}] …${ctxFonte}…`;
-                ctxBox.hidden = false;
-                olhosAbertos.set(chaveItem, chaveOlho);
+                abrirCtxItem(chaveOlho, rotuloChip, ctxFonte);
               }
             }, '👁') : null,
             linkPdf ? h('a', {
@@ -5048,12 +5153,23 @@
         };
         const sourcesEl = montarFontesRecolhiveis(fontes, 'dado|' + chaveItem, 2, criarChipFonteDado);
         const aceitaSoDigitos = TIPO_MONO.has(tipo) && !it.v.includes('*');
+        const idxPrimeira = Math.max(0, fontes.indexOf(primeiraComDoc));
+        const ctxPrimeira = (primeiraComDoc && primeiraComDoc.ctx) || it.ctx || '';
+        const dPrimeira = primeiraComDoc ? obterMetaDoc(primeiraComDoc.url || primeiraComDoc.pdfUrl, primeiraComDoc.cdDoc) : null;
+        const pagPrimeira = ehPdfAbaAtual ? acharPaginaNoPdfAba(it.v, ctxPrimeira) : 0;
+        const rotPrimeira = ((dPrimeira && montarRotuloFonte(dPrimeira, primeiraComDoc && primeiraComDoc.tipo)) || (primeiraComDoc && primeiraComDoc.rotulo) || 'PDF') + (pagPrimeira > 0 ? ` · pág. ${pagPrimeira}` : '');
         return h('div', { class: 'jr-item-wrap', title: it.ctx ? 'Trecho: …' + it.ctx + '…' : '' },
           h('div', { class: 'jr-item' },
             h('span', {
               class: 'jr-item-val' + (TIPO_MONO.has(tipo) ? ' mono' : ''),
-              title: 'Clique para ir até a carta/movimentação onde este dado aparece',
-              onclick: () => irParaCarta(Object.assign({}, primeiraComDoc, { valor: it.v, ctx: (primeiraComDoc && primeiraComDoc.ctx) || it.ctx || '' }))
+              title: ehPdfAbaAtual
+                ? (pagPrimeira > 0 ? `Clique para ir à página ${pagPrimeira} do PDF e ver o trecho` : 'Clique para ver o trecho no PDF atual')
+                : 'Clique para ir até a carta/movimentação onde este dado aparece',
+              onclick: () => irParaCarta(Object.assign({}, primeiraComDoc, {
+                valor: it.v,
+                ctx: ctxPrimeira,
+                abrirCtx: () => abrirCtxItem(String(idxPrimeira), rotPrimeira, ctxPrimeira)
+              }))
             }, it.v, (tipo === 'cpfs' && it.v.includes('*')) ? h('span', { class: 'izanagi-badge badge-mae', style: 'margin-left:6px;font-size:9px;vertical-align:middle' }, 'PARCIAL') : null),
             h('button', {
               class: 'jr-copy',
