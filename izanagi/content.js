@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.23'; } catch (e) { return '4.7.23'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.24'; } catch (e) { return '4.7.24'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -4041,6 +4041,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.24', [
+        'TJSE (interface-consultaprocessual.tjse.jus.br): corrigida detecção do AdapterTJSE em /consultaprocessual/paginas/detalhe/detalheProcesso.xhtml, leitura das movimentações da tabela PrimeFaces e extração/leitura automática dos links javascript:wiOpen("https://www.tjse.jus.br/tjnet/consultas/internet/exibeIntegra...") ("Despacho / Decisão / Sentença na Íntegra").'
+      ]],
       ['4.7.23', [
         'Izanagi dentro de abas PDF (TRTs, PJe, tribunais, GCS/S3 e PDFs locais): agora o painel abre e lê automaticamente qualquer PDF aberto direto no navegador (inclusive PDFs de TRTs em https:// ou blob:https://*.jus.br/, links de storage.googleapis.com/S3 e file:///*.pdf), extraindo CPF/mãe/endereço, alimentando o Velvet 3.1, busca e OCR local.'
       ]],

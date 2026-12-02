@@ -2793,11 +2793,33 @@
     id: 'tjse',
     nome: 'TJSE (Consulta Processual)',
     detectar(loc) {
-      return /(?:^|\.)tjse\.jus\.br$/i.test(loc.hostname) && /\/consultas?\//i.test(loc.pathname);
+      return /(?:^|\.)tjse\.jus\.br$/i.test(loc.hostname)
+        && (/\/(?:consultas?|consultaprocessual|tjnet)\b/i.test(loc.pathname) || /consultaprocessual/i.test(loc.hostname));
     },
-    seletoresMov: ['table tbody tr', '[class*="moviment" i]', '.timeline-item', 'li.list-group-item'],
-    seletoresLinkMov: 'a[href*=".pdf"], a[href*="documento"], a[href*="download"], a[onclick*="documento" i], a[href]',
-    seletoresAnexos: ['a[href*=".pdf"]', 'a[href*="documento"]', 'a[href*="download"]', 'a[onclick*="documento" i]']
+    seletoresMov: ['.ui-datatable tbody tr', 'table tbody tr', 'table tr', '[class*="moviment" i]', '.timeline-item', 'li.list-group-item'],
+    seletoresLinkMov: 'a[href*="wiOpen" i], a[href*="exibeIntegra" i], a[href*=".pdf"], a[href*="documento"], a[href*="download"], a[onclick*="wiOpen" i], a[onclick*="documento" i], a[href]',
+    seletoresAnexos: [
+      'a[href*="wiOpen" i]',
+      'a[href*="exibeIntegra" i]',
+      'a[href*="exibeSentenca" i]',
+      'a[href*="exibeDecisao" i]',
+      'a[href*="exibeDespacho" i]',
+      'a[onclick*="wiOpen" i]',
+      'a[onclick*="exibeIntegra" i]',
+      'a[href*=".pdf"]',
+      'a[href*="documento"]',
+      'a[href*="download"]',
+      'a[onclick*="documento" i]'
+    ],
+    extrairUrlDeOnclick(onclick, loc) {
+      if (!onclick) return null;
+      const mWi = /wiOpen\s*\(\s*['"]([^'"]+)['"]/i.exec(onclick)
+        || /['"]((?:https?:\/\/[^'"]*tjse\.jus\.br\/|\/)[^'"]*(?:exibeIntegra|exibeSentenca|exibeDecisao|exibeDespacho|exibeTermo|documento|peca|\.pdf)[^'"]*)['"]/i.exec(onclick);
+      if (mWi && mWi[1]) {
+        try { return new URL(mWi[1].replace(/&amp;/g, '&'), loc.href).href; } catch (e) {}
+      }
+      return null;
+    }
   };
 
   const AdapterTJAP = {
