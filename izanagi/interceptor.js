@@ -306,7 +306,93 @@
     return null;
   }
 
-  function observarResposta(respClone, meta, reqBodyP, reqHref) {
+  // Molde vivo de SignedUrl (Jusbrasil BGC / Juspro) para resolução em lote sem clicar 30-250 cards 1 por 1
+  let signedUrlTpl = null;
+  let signedUrlTplAvisado = false;
+  function extrairHeadersSeguros(rawHeaders) {
+    const out = { 'content-type': 'application/json' };
+    if (!rawHeaders) return out;
+    try {
+      const add = (k, v) => {
+        const kl = String(k || '').toLowerCase();
+        if (!kl || !v || /^(?:content-length|host|origin|referer|cookie|user-agent|sec-.*)$/i.test(kl)) return;
+        out[kl] = String(v);
+      };
+      if (typeof rawHeaders.forEach === 'function') rawHeaders.forEach((v, k) => add(k, v));
+      else if (Array.isArray(rawHeaders)) rawHeaders.forEach((p) => { if (p && p.length >= 2) add(p[0], p[1]); });
+      else if (typeof rawHeaders === 'object') Object.entries(rawHeaders).forEach(([k, v]) => add(k, v));
+    } catch (e) {}
+    return out;
+  }
+  function capturarMoldeSignedUrl(u, reqBodyStr, reqHeaders) {
+    if (!reqBodyStr || typeof reqBodyStr !== 'string') return;
+    if (!/(?:^|\.)(?:jusbrasil(?:solucoes)?\.com\.br|juspro\.[a-z.]+)$/i.test((window.location && window.location.hostname) || '')) return;
+    try {
+      const parsed = JSON.parse(reqBodyStr);
+      const isBatch = Array.isArray(parsed);
+      const list = isBatch ? parsed : [parsed];
+      const opSu = list.find((op) => {
+        if (!op || typeof op !== 'object') return false;
+        const nm = op.operationName || (typeof op.query === 'string' ? (op.query.match(/(?:query|mutation)\s+([A-Za-z0-9_]+)/) || [])[1] : '');
+        return /^SignedUrl$/i.test(nm);
+      });
+      if (!opSu || !opSu.variables || typeof opSu.variables !== 'object') return;
+      const varKeys = Object.keys(opSu.variables);
+      const varKey = varKeys.find((k) => /attachment|doc|file|id/i.test(k)) || varKeys[0];
+      if (!varKey) return;
+      signedUrlTpl = {
+        url: u,
+        isBatch,
+        headers: extrairHeadersSeguros(reqHeaders),
+        operationName: opSu.operationName || 'SignedUrl',
+        query: typeof opSu.query === 'string' ? opSu.query : undefined,
+        extensions: opSu.extensions || undefined,
+        varKey
+      };
+      if (!signedUrlTplAvisado) {
+        signedUrlTplAvisado = true;
+        postarOuEnfileirar({ __izanagi: true, tipo: 'SIGNED_URL_TPL_READY', varKey });
+      }
+    } catch (e) {}
+  }
+
+  function enviarTextoOuLoteGql(t, ctFinal, u, rb, reqHref) {
+    if (rb && typeof rb === 'string' && /^\s*\[/.test(rb) && /^\s*\[/.test(t || '')) {
+      try {
+        const reqList = JSON.parse(rb);
+        const respList = JSON.parse(t);
+        if (Array.isArray(reqList) && Array.isArray(respList) && reqList.length > 1 && reqList.length === respList.length) {
+          for (let i = 0; i < reqList.length; i++) {
+            const op = reqList[i];
+            const rItem = respList[i];
+            if (!rItem || typeof rItem !== 'object') continue;
+            const opName = (op && (op.operationName || (typeof op.query === 'string' ? (op.query.match(/(?:query|mutation)\s+([A-Za-z0-9_]+)/) || [])[1] : ''))) || '';
+            const extra = { gqlOps: opName ? [opName] : null, reqHref };
+            if (/^SignedUrl$/i.test(opName) && op && op.variables && typeof op.variables === 'object') {
+              const idKey = Object.keys(op.variables).find((k) => /attachment|doc|file|id/i.test(k)) || Object.keys(op.variables)[0];
+              if (idKey && typeof op.variables[idKey] === 'string') extra.gqlAttachmentId = op.variables[idKey];
+            }
+            enviarTexto(JSON.stringify(rItem), ctFinal, u, extra);
+          }
+          return;
+        }
+      } catch (e) {}
+    }
+    const extraUnico = { gqlOps: extrairGqlOps(rb), reqHref };
+    if (rb && typeof rb === 'string' && /SignedUrl/i.test(rb)) {
+      try {
+        const p = JSON.parse(rb);
+        const op0 = Array.isArray(p) ? p[0] : p;
+        if (op0 && op0.variables && typeof op0.variables === 'object') {
+          const idKey = Object.keys(op0.variables).find((k) => /attachment|doc|file|id/i.test(k)) || Object.keys(op0.variables)[0];
+          if (idKey && typeof op0.variables[idKey] === 'string') extraUnico.gqlAttachmentId = op0.variables[idKey];
+        }
+      } catch (e) {}
+    }
+    enviarTexto(t, ctFinal, u, extraUnico);
+  }
+
+  function observarResposta(respClone, meta, reqBodyP, reqHref, reqHeaders) {
     const { modo, u, ct, ehApiProc } = meta;
     if (modo === 'bin') {
       lerBufComLimite(respClone, MAX_BIN).then((buf) => {
@@ -319,8 +405,8 @@
             const ctTxt = /^\s*[\[{]/.test(t) ? 'application/json' : (/^\s*</.test(t) ? 'text/html' : 'text/plain');
             if (reqBodyP) {
               reqBodyP.then((rb) => {
-                if (rb) registrarGqlBatch(u, rb, t);
-                if (/^\s*[\[{<]/.test(t)) enviarTexto(t, ctTxt, u, { gqlOps: extrairGqlOps(rb), reqHref });
+                if (rb) { registrarGqlBatch(u, rb, t); capturarMoldeSignedUrl(u, rb, reqHeaders); }
+                if (/^\s*[\[{<]/.test(t)) enviarTextoOuLoteGql(t, ctTxt, u, rb, reqHref);
               }).catch(() => { if (/^\s*[\[{<]/.test(t)) enviarTexto(t, ctTxt, u, { reqHref }); });
             } else if (/^\s*[\[{<]/.test(t)) {
               enviarTexto(t, ctTxt, u, { reqHref });
@@ -335,8 +421,8 @@
         const ctFinal = ct || (/^\s*[\[{]/.test(t || '') ? 'application/json' : 'text/plain');
         if (reqBodyP) {
           reqBodyP.then((rb) => {
-            if (rb) registrarGqlBatch(u, rb, t);
-            enviarTexto(t, ctFinal, u, { gqlOps: extrairGqlOps(rb), reqHref });
+            if (rb) { registrarGqlBatch(u, rb, t); capturarMoldeSignedUrl(u, rb, reqHeaders); }
+            enviarTextoOuLoteGql(t, ctFinal, u, rb, reqHref);
           }).catch(() => enviarTexto(t, ctFinal, u, { reqHref }));
         } else {
           enviarTexto(t, ctFinal, u, { reqHref });
@@ -351,6 +437,7 @@
     window.fetch = function () {
       let u0 = '';
       let reqBodyP = null;
+      let reqHeaders = null;
       const reqHref = window.location.href;
       try {
         const arg0 = arguments[0];
@@ -358,6 +445,7 @@
         const ehGql = /graphql|apollo-batch/i.test(u0);
         const init = arguments[1];
         if (ehGql) {
+          reqHeaders = (init && init.headers) || (arg0 && arg0.headers) || null;
           if (init && typeof init.body === 'string') {
             reqBodyP = Promise.resolve(init.body.slice(0, 120000));
           } else if (arg0 && typeof arg0 === 'object' && typeof arg0.clone === 'function') {
@@ -373,7 +461,7 @@
             if (!resp || resp.type === 'opaque' || resp.status === 204 || resp.status === 304 || resp.status >= 400 || resp.bodyUsed) return;
             const meta = classificarFetchUtil(resp, u0);
             if (!meta) return;
-            observarResposta(resp.clone(), meta, reqBodyP, reqHref);
+            observarResposta(resp.clone(), meta, reqBodyP, reqHref, reqHeaders);
           } catch (e) { if (/ProcessosJudiciais|graphql|apollo-batch/i.test(u0)) registrarDiag('FETCH_ERR', (e && e.message) || 'clone err'); }
         }, () => {});
       }
@@ -489,6 +577,72 @@
           window.buscarArquivosMovimentacaoJSON.apply(window, cleanArgs);
         }
       } catch (e) {}
+    } else if (d.tipo === 'RESOLVER_SIGNED_URLS' && ev.source === window && Array.isArray(d.ids) && d.ids.length > 0) {
+      const reqId = String(d.reqId || '');
+      const reqHrefOrig = window.location.href;
+      if (!signedUrlTpl || typeof fetchOriginal !== 'function' || !/(?:^|\.)(?:jusbrasil(?:solucoes)?\.com\.br|juspro\.[a-z.]+)$/i.test((window.location && window.location.hostname) || '')) {
+        postarOuEnfileirar({ __izanagi: true, tipo: 'SIGNED_URLS_RESP', reqId, itens: [], semMolde: !signedUrlTpl, reqHref: reqHrefOrig });
+        return;
+      }
+      (async () => {
+        const idsLimpos = d.ids.filter((x) => typeof x === 'string' && x.length >= 4 && x.length <= 160).slice(0, 150);
+        const tpl = signedUrlTpl;
+        const rotaInicio = rotaBaseSpaDeHref(reqHrefOrig);
+        const acharUrlAssinada = (obj, prof) => {
+          if (!obj || prof > 6) return '';
+          if (typeof obj === 'string') return /^https?:\/\/.*(?:storage\.googleapis\.com|amazonaws\.com|\.pdf|\.html?)/i.test(obj) ? obj : '';
+          if (typeof obj !== 'object') return '';
+          if (typeof obj.signedUrl === 'string' && /^https?:\/\//i.test(obj.signedUrl)) return obj.signedUrl;
+          if (typeof obj.downloadUrl === 'string' && /^https?:\/\//i.test(obj.downloadUrl)) return obj.downloadUrl;
+          for (const v of Object.values(obj)) {
+            const ach = acharUrlAssinada(v, prof + 1);
+            if (ach) return ach;
+          }
+          return '';
+        };
+        const montarOp = (attId) => {
+          const op = { operationName: tpl.operationName, variables: { [tpl.varKey]: attId } };
+          if (tpl.query) op.query = tpl.query;
+          if (tpl.extensions) op.extensions = tpl.extensions;
+          return op;
+        };
+        const tamanhoLote = tpl.isBatch ? 5 : 1;
+        const todosRes = [];
+        for (let i = 0; i < idsLimpos.length; i += tamanhoLote) {
+          if (rotaBaseSpaDeHref(window.location.href) !== rotaInicio) break;
+          const lote = idsLimpos.slice(i, i + tamanhoLote);
+          try {
+            const bodyObj = tpl.isBatch ? lote.map(montarOp) : montarOp(lote[0]);
+            const resp = await fetchOriginal(tpl.url, {
+              method: 'POST',
+              credentials: 'include',
+              headers: tpl.headers,
+              body: JSON.stringify(bodyObj)
+            });
+            if (resp && resp.ok) {
+              const json = await resp.json();
+              const arr = Array.isArray(json) ? json : [json];
+              const itensLote = [];
+              for (let j = 0; j < lote.length; j++) {
+                const uRes = acharUrlAssinada(arr[j], 0);
+                if (uRes) {
+                  itensLote.push({ id: lote[j], url: uRes });
+                  todosRes.push({ id: lote[j], url: uRes });
+                }
+              }
+              if (itensLote.length) {
+                postarOuEnfileirar({ __izanagi: true, tipo: 'SIGNED_URLS_CHUNK', reqId, itens: itensLote, reqHref: reqHrefOrig });
+              }
+            } else if (resp && (resp.status === 401 || resp.status === 403 || resp.status === 429)) {
+              break;
+            }
+          } catch (eLote) {}
+          if (i + tamanhoLote < idsLimpos.length) {
+            await new Promise((r) => setTimeout(r, 85));
+          }
+        }
+        postarOuEnfileirar({ __izanagi: true, tipo: 'SIGNED_URLS_RESP', reqId, itens: todosRes, reqHref: reqHrefOrig });
+      })();
     }
   });
 
@@ -643,15 +797,23 @@
   }
 
   // Detecta navegação SPA instantânea (Jusbrasil, Juspro, TJMT, TJRJ, TJPA, PJe 2.x) para evitar mistura entre processos
-  const pathDeHref = (h) => { try { return new URL(h).pathname; } catch (e) { return (window.location && window.location.pathname) || ''; } };
+  const rotaBaseSpaDeHref = (h) => {
+    try {
+      const p = new URL(h).pathname.toLowerCase();
+      const m = /^((?:\/[^/?#]+){0,4}\/(?:processos?|lawsuits?)\/[^/?#]+)/i.exec(p);
+      return m ? m[1] : p;
+    } catch (e) {
+      return (window.location && window.location.pathname) || '';
+    }
+  };
   let ultimoHrefSpa = window.location.href;
-  let ultimoPathSpa = pathDeHref(ultimoHrefSpa);
+  let ultimoPathSpa = rotaBaseSpaDeHref(ultimoHrefSpa);
   function notificarUrlMudou() {
     const agora = window.location.href;
     if (agora === ultimoHrefSpa) return;
     ultimoHrefSpa = agora;
-    const novoPath = pathDeHref(agora);
-    // Só libera o modo silencioso quando há mudança real de rota/pathname (evita desligar em ?docId=/#hash de cliques internos)
+    const novoPath = rotaBaseSpaDeHref(agora);
+    // Só libera o modo silencioso quando há troca real de processo/rota base (evita desligar ao alternar sub-abas /documentos ou selecionar cards)
     if (novoPath !== ultimoPathSpa) {
       ultimoPathSpa = novoPath;
       silenciarCount = 0;

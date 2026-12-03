@@ -140,11 +140,12 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.34'; } catch (e) { return '4.7.34'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.8.0'; } catch (e) { return '4.8.0'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
-  const PARALELO = 4;     // downloads/PDFs simultâneos (evita travamento e rate-limit)
+  const PARALELO = 4;     // downloads/PDFs simultâneos em portais de tribunais (evita rate-limit)
+  const PARALELO_CLOUD = 6; // downloads paralelos em buckets cloud (GCS/S3 — Jusbrasil/Juspro)
 
   // ---------------------------------------------------------------- estado
   let sessaoId = 1;
@@ -210,6 +211,13 @@
   let vinculosTimer = null;
   const fpSessao = { bos: new Set(), ips: new Set(), reus: new Set(), advogados: new Set(), oabs: new Set(), datasMovs: new Set(), cnjsCitados: new Set(), cnjsVinculados: new Set(), classe: '', classeDaCapa: false };
   const pjeApiPaginado = new Set();
+  // Turbo GraphQL (Jusbrasil BGC / Juspro): catálogo attachmentId -> metaDoc + controle de resolução em lote
+  const catalogoJbIds = new Map();
+  const jbIdsResolvidos = new Set();
+  let jbMoldePronto = false;
+  let jbLoteEmAndamento = false;
+  let jbLoteFalhou = false;
+  const jbLotePendentes = new Map(); // reqId -> { resolve, sid, timer }
 
   // ---------------------------------------------------------------- utilitários
   const h = (tag, props, ...filhos) => {
@@ -396,19 +404,19 @@
         } catch (e) {}
       });
     }
-    // No Jusbrasil BGC, os cards são <div role="button"> sem href com o hash GCS; localiza pelo título/data oficiais quando ainda não vinculado
-    if (candidatos.size === 0 && adapterAtivo && adapterAtivo.id === 'jusbrasil' && d.titulo && d.titulo.length >= 4 && !/^(?:Documento|Anexo PDF|Peça \/ Documento|Ato \/ Documento Aberto|Anexo do Processo|Anexo Jusbrasil)$/i.test(d.titulo)) {
-      const titNorm = P.normalizar(d.titulo);
+    // No Jusbrasil BGC / Juspro, os cards são <div role="button">/<button>/<a> sem href com o hash GCS; localiza pelo título/data oficiais quando ainda não vinculado
+    if (candidatos.size === 0 && adapterAtivo && (adapterAtivo.id === 'jusbrasil' || adapterAtivo.id === 'juspro') && d.titulo && d.titulo.length >= 4 && !/^(?:Documento|Anexo PDF|Peça \/ Documento|Ato \/ Documento Aberto|Anexo do Processo|Anexo Jusbrasil)$/i.test(d.titulo)) {
+      const titNorm = P.normalizar(d.titulo.replace(/\.pdf$/i, '').trim());
       const parteEsp = titNorm.includes(' - ') ? titNorm.split(' - ').slice(1).join(' - ').trim() : titNorm;
-      const cardsJb = Array.from(document.querySelectorAll('[role="button"]'));
+      const cardsJb = Array.from(document.querySelectorAll('[role="button"], button, a'));
       for (const cJb of cardsJb) {
         if (!cJb || !cJb.isConnected || cJb.offsetParent === null || ehNosso(cJb)) continue;
         if (cJb.closest('header, nav, footer')) continue;
         if (cJb.__jrBadge && cJb.__jrBadge.isConnected && cJb.__jrBadge.__jrDoc && cJb.__jrBadge.__jrDoc !== d) continue;
         const txCard = compactar(textoDe(cJb));
         if (txCard.length < 6 || txCard.length > 350) continue;
-        const txNorm = P.normalizar(txCard);
-        const bateTit = txNorm.includes(titNorm) || (parteEsp.length >= 6 && txNorm.includes(parteEsp));
+        const txNorm = P.normalizar(txCard.replace(/\.pdf\b/gi, ''));
+        const bateTit = (titNorm.length >= 4 && txNorm.includes(titNorm)) || (parteEsp.length >= 6 && txNorm.includes(parteEsp));
         if (!bateTit) continue;
         if (d.data && /\b\d{2}\/\d{2}\/\d{4}\b/.test(txCard) && !txCard.includes(d.data)) continue;
         candidatos.add(cJb);
@@ -489,7 +497,7 @@
   }
 
   function reaplicarBadgesPendentes() {
-    if (!IS_TOP || !adapterAtivo || adapterAtivo.id !== 'jusbrasil') return;
+    if (!IS_TOP || !adapterAtivo || (adapterAtivo.id !== 'jusbrasil' && adapterAtivo.id !== 'juspro')) return;
     const vistosDoc = new Set();
     for (const d of docMeta.values()) {
       if (!d || vistosDoc.has(d) || (!d.lido && !d.escaneado)) continue;
@@ -498,6 +506,7 @@
       if (!temBadgeVivo) atualizarBadgeNaPagina(d);
     }
   }
+  document.__izanagiReaplicarBadges = reaplicarBadgesPendentes;
 
   // ---------------------------------------------------------------- ingestão de texto
   function ingerir(texto, tipo, meta) {
@@ -726,10 +735,10 @@
     if (/projudi/i.test(location.hostname + p) && document.querySelector('input[type="submit"][value="Pesquisar"], input[type="button"][value="Pesquisar"]') && !document.getElementById('mov1Grau')) {
       return true;
     }
-    // Jusbrasil BGC / Processos: exclui rotas de busca/listagem antes de checar /processos/<id>
+    // Jusbrasil BGC / Processos: exclui rotas de busca/listagem antes de checar /processos/<id> ou /lawsuits/<id>
     if (/\bjusbrasil(?:solucoes)?\.com\.br$/i.test(location.hostname)) {
-      if (/\/(?:busca|pesquisa)(?:\/|$)|\/processos?\/(?:busca|pesquisa|nome|monitoramento|listas?)(?:\/|$)/i.test(p)) return true;
-      const temProcUrl = /\/processos?\/[^/?#]+/i.test(p) || !!P.acharProcesso(safeDecode(location.pathname));
+      if (/\/(?:busca|pesquisa)(?:\/|$)|\/(?:processos?|lawsuits?)\/(?:busca|pesquisa|nome|monitoramento|listas?)(?:\/|$)/i.test(p)) return true;
+      const temProcUrl = /\/(?:processos?|lawsuits?)\/[^/?#]+/i.test(p) || !!P.acharProcesso(safeDecode(location.pathname));
       if (!temProcUrl) return true;
     }
     // Juspro: páginas de pesquisa/listagem de múltiplos processos (exclui /processos/busca, /nome, etc.)
@@ -975,6 +984,19 @@
     vinculosSessao = []; alertasOp.clear(); vinculosVer++;
     fpSessao.bos.clear(); fpSessao.ips.clear(); fpSessao.reus.clear(); fpSessao.advogados.clear(); fpSessao.oabs.clear(); fpSessao.datasMovs.clear(); fpSessao.cnjsCitados.clear(); fpSessao.cnjsVinculados.clear(); fpSessao.classe = ''; fpSessao.classeDaCapa = false;
     pjeApiPaginado.clear();
+    catalogoJbIds.clear();
+    jbIdsResolvidos.clear();
+    jbLoteEmAndamento = false;
+    jbLoteFalhou = false;
+    for (const pend of jbLotePendentes.values()) {
+      clearTimeout(pend.timer);
+      try { pend.resolve(0); } catch (e) {}
+    }
+    jbLotePendentes.clear();
+    while (esperaCloud.length) {
+      const itC = esperaCloud.shift();
+      if (itC && typeof itC.cancelar === 'function') itC.cancelar();
+    }
     documentosAcessiveis().forEach((dItem) => {
       if (typeof A.resetarEstadoDoc === 'function') A.resetarEstadoDoc(dItem);
       else dItem.__izanagiGen = (dItem.__izanagiGen || 0) + 1;
@@ -1770,6 +1792,39 @@
     });
   }
 
+  let ativosCloud = 0;
+  const esperaCloud = [];
+  function limitarCloud(fn) {
+    return new Promise((resolve, reject) => {
+      const rodar = () => {
+        ativosCloud++;
+        fn().then(resolve, reject).finally(() => {
+          ativosCloud--;
+          const prox = esperaCloud.shift();
+          if (prox && typeof prox.rodar === 'function') prox.rodar();
+        });
+      };
+      if (ativosCloud < PARALELO_CLOUD) rodar();
+      else esperaCloud.push({ rodar, cancelar: () => resolve(null) });
+    });
+  }
+
+  function ehUrlCloudExpirada(u) {
+    try {
+      const parsed = new URL(u, location.href);
+      const dtStr = parsed.searchParams.get('X-Goog-Date') || parsed.searchParams.get('X-Amz-Date') || '';
+      const expStr = parsed.searchParams.get('X-Goog-Expires') || parsed.searchParams.get('X-Amz-Expires') || '';
+      if (!dtStr || !expStr) return false;
+      const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/i.exec(dtStr);
+      const expSec = Number(expStr);
+      if (!m || !Number.isFinite(expSec) || expSec <= 0) return false;
+      const emitTs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+      return Date.now() >= (emitTs + expSec * 1000 - 5000);
+    } catch (e) {
+      return false;
+    }
+  }
+
   function arrayBufferParaB64(buf) {
     const bytes = new Uint8Array(buf);
     const partes = [];
@@ -2078,6 +2133,10 @@
     if (ehAssinadaExterna) {
       const bg = await baixarViaBackground(url, true, diagErro);
       if (bg) return bg;
+      // Em buckets GCS/S3, status HTTP definitivos (400/401/403/404/410/413) não melhoram com fetch na página — evita poluir console com erro CORS!
+      if (diagErro && (diagErro.status === 400 || diagErro.status === 401 || diagErro.status === 403 || diagErro.status === 404 || diagErro.status === 410 || diagErro.status === 413)) {
+        return null;
+      }
     }
     const ctrl = new AbortController();
     const onSessAbort = () => ctrl.abort();
@@ -2155,7 +2214,9 @@
 
   async function carregar(url, prof, metaPai, sid) {
     const errDl = {};
-    let r = await limitar(() => baixar(url, errDl));
+    const ehCloud = /^https?:\/\/(?:storage\.googleapis\.com|[^/]*s3[^/]*\.amazonaws\.com)/i.test(url || '');
+    const pool = ehCloud ? limitarCloud : limitar;
+    let r = await pool(() => baixar(url, errDl));
     if (sid !== sessaoId) return null;
     // Fallback e-SAJ Pasta Digital: se getPDF.do falhar (ex.: HTTP 500 ao converter RTF/DOC antigo de 2009-2012), tenta getRTF.do com os mesmos parâmetros
     if (!r && /\/pastadigital\/getPDF\.do\?/i.test(url)) {
@@ -2551,28 +2612,29 @@
   function extrairUrlsPdfDeJson(rawJson) {
     const out = [];
     const vistos = new Set();
-    const ehPdfOuCloud = (u) => /\.pdf(?:[?#]|$)|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com/i.test(u);
-    const ehGcsSemAssinatura = (u) => /^https?:\/\/storage\.googleapis\.com\/anexos-processos\//i.test(u) && !u.includes('?');
+    const MAX_URLS_JSON = 250;
+    const ehPdfOuCloud = (u) => /\.(?:pdf|html?|rtf)(?:[?#]|$)|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com/i.test(u);
+    const ehCloudSemAssinatura = (u) => /^https?:\/\/(?:storage\.googleapis\.com|[^/]*s3[^/]*\.amazonaws\.com)\/.*(?:anexos-processos|attachments)\//i.test(u) && !u.includes('?');
     const add = (u) => {
       if (typeof u !== 'string') return;
       const limpo = u.trim();
       if (!limpo || !/^https?:\/\//i.test(limpo) || vistos.has(limpo) || ESTATICO.test(limpo)) return;
-      if (!ehPdfOuCloud(limpo) || ehGcsSemAssinatura(limpo) || !ehUrlPermitidaRede(limpo)) return;
+      if (!ehPdfOuCloud(limpo) || ehCloudSemAssinatura(limpo) || !ehUrlPermitidaRede(limpo)) return;
       vistos.add(limpo);
       out.push(limpo);
     };
     try {
       const parsed = JSON.parse(rawJson);
       const andar = (val, prof) => {
-        if (val == null || prof > 12 || out.length >= 80) return;
+        if (val == null || prof > 12 || out.length >= MAX_URLS_JSON) return;
         if (typeof val === 'string') {
           if (val.startsWith('http://') || val.startsWith('https://')) add(val);
         } else if (Array.isArray(val)) {
-          for (let i = 0; i < val.length && out.length < 80; i++) andar(val[i], prof + 1);
+          for (let i = 0; i < val.length && out.length < MAX_URLS_JSON; i++) andar(val[i], prof + 1);
         } else if (typeof val === 'object') {
           for (const v of Object.values(val)) {
             andar(v, prof + 1);
-            if (out.length >= 80) break;
+            if (out.length >= MAX_URLS_JSON) break;
           }
         }
       };
@@ -2582,7 +2644,7 @@
     // Fallback regex caso o texto não seja JSON estrito (preserva query string inteira inclusive \u0026)
     const reFallback = /https?:\\?\/\\?\/(?:[^"'\s\\]|\\u0026|\\u003d|\\\/)+/gi;
     let m;
-    while ((m = reFallback.exec(String(rawJson || ''))) && out.length < 80) {
+    while ((m = reFallback.exec(String(rawJson || ''))) && out.length < MAX_URLS_JSON) {
       add(m[0].replace(/\\\//g, '/').replace(/\\u0026/gi, '&').replace(/\\u003d/gi, '='));
     }
     return out;
@@ -2762,6 +2824,12 @@
         const it = espera.shift();
         if (it && typeof it.cancelar === 'function') it.cancelar();
       }
+      while (esperaCloud.length) {
+        const itC = esperaCloud.shift();
+        if (itC && typeof itC.cancelar === 'function') itC.cancelar();
+      }
+      jbLoteFalhou = false;
+      jbIdsResolvidos.clear();
       forcarLeituraLista = true;
       const ocrKeysOk = new Set();
       for (const it of pdfsEscaneados.values()) {
@@ -2839,8 +2907,9 @@
     coletarMovimentacoes();
     lerAnexosDaPagina(forcar ? Infinity : (opts.autoAnexos && !EH_TRABALHISTA ? MAX_AUTO : 0), !!forcar);
     if (forcar) {
-      // Reprocessa URLs assinadas (GCS/S3) extraídas de payloads JSON/GraphQL capturados na sessão
+      // Reprocessa URLs assinadas (GCS/S3) ainda válidas extraídas de payloads JSON/GraphQL capturados na sessão
       for (const uLimpa of urlsPdfJsonSessao) {
+        if (ehUrlCloudExpirada(uLimpa)) continue;
         if (!cache.has(chaveCacheUrl(uLimpa))) {
           const metaAssinada = registrarMetaDoc({ url: uLimpa, pdfUrl: uLimpa, titulo: 'Peça / Documento' });
           lerAnexo(uLimpa, 0, metaAssinada);
@@ -2892,7 +2961,7 @@
   const filhoDoTop = (src) => { try { return !!src && src !== window && (src.top === window || src.parent === window); } catch (e) { return false; } };
 
   // Indexa catálogo de anexos vindo de GraphQL/API (ex.: LoadMoreAttachmentsByLawsuit do Jusbrasil BGC)
-  // Mapeia o hash único (cloud_<hash>) ao título e data OFICIAIS, impedindo troca de etiqueta entre cartas!
+  // Mapeia o hash único (cloud_<hash>) e o attachmentId ao título e data OFICIAIS, permitindo resolução em lote (Turbo GraphQL) e impedindo troca de etiqueta entre cartas!
   function indexarCatalogoAnexosJson(rawJson) {
     let qtd = 0;
     try {
@@ -2905,40 +2974,68 @@
         const mBr = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(s);
         return mBr ? mBr[1] : null;
       };
-      const andar = (val, prof) => {
-        if (!val || prof > 12 || qtd > 250) return;
+      const montarTituloObj = (val) => {
+        const partesTit = [];
+        const kind = typeof (val.kind || val.type || val.tipo || val.category || val.documentType) === 'string'
+          ? (val.kind || val.type || val.tipo || val.category || val.documentType).trim()
+          : '';
+        const nome = typeof (val.title || val.name || val.fileName || val.filename || val.description || val.descricao || val.label) === 'string'
+          ? (val.title || val.name || val.fileName || val.filename || val.description || val.descricao || val.label).trim()
+          : '';
+        const kindOk = kind && kind.length <= 60 ? kind : '';
+        if (kindOk && nome) {
+          const kNorm = P.normalizar(kindOk);
+          const nNorm = P.normalizar(nome);
+          if (nNorm.includes(kNorm)) partesTit.push(nome);
+          else if (kNorm.includes(nNorm)) partesTit.push(kindOk);
+          else partesTit.push(kindOk, nome);
+        } else if (nome) {
+          partesTit.push(nome);
+        } else if (kindOk) {
+          partesTit.push(kindOk);
+        }
+        return compactar(partesTit.join(' - ')).slice(0, 110);
+      };
+      const extrairAttId = (val) => {
+        const cand = val.attachmentId || val.documentId || val.fileId || (typeof val.id === 'string' ? val.id : '');
+        if (typeof cand !== 'string') return '';
+        const limpo = cand.trim();
+        if (limpo.length < 6 || limpo.length > 160 || /^https?:\/\//i.test(limpo) || /\s/.test(limpo)) return '';
+        return limpo;
+      };
+      const andar = (val, prof, ctxPai) => {
+        if (!val || prof > 12 || qtd > 400) return;
         if (Array.isArray(val)) {
-          for (const it of val) andar(it, prof + 1);
+          for (const it of val) andar(it, prof + 1, ctxPai);
           return;
         }
         if (typeof val === 'object') {
+          const tituloProp = montarTituloObj(val);
+          const dtProp = formatarDataApi(val.date || val.data || val.publishedAt || val.createdAt || val.filingDate || val.juntada);
+          const attIdProp = extrairAttId(val);
+          const ctxAtual = {
+            titulo: tituloProp || (ctxPai && ctxPai.titulo) || '',
+            data: dtProp || (ctxPai && ctxPai.data) || null,
+            attId: attIdProp || (ctxPai && ctxPai.attId) || ''
+          };
           const urlCand = val.url || val.signedUrl || val.downloadUrl || val.attachmentUrl || val.fileUrl || val.link || '';
-          if (typeof urlCand === 'string' && /^https?:\/\//i.test(urlCand)) {
+          const temUrlHttp = typeof urlCand === 'string' && /^https?:\/\//i.test(urlCand);
+          const pareceAnexo = temUrlHttp
+            || /attachment|document|file|anexo/i.test(String(val.__typename || ''))
+            || typeof val.fileType === 'string'
+            || typeof val.extension === 'string'
+            || typeof val.mimeType === 'string'
+            || typeof val.contentType === 'string'
+            || typeof val.attachmentId === 'string';
+
+          if (temUrlHttp) {
             const cd = extrairCdDoc(urlCand);
             if (cd) {
-              const partesTit = [];
-              const kind = typeof (val.kind || val.type || val.tipo || val.category || val.documentType) === 'string'
-                ? (val.kind || val.type || val.tipo || val.category || val.documentType).trim()
-                : '';
-              const nome = typeof (val.title || val.name || val.fileName || val.filename || val.description || val.descricao || val.label) === 'string'
-                ? (val.title || val.name || val.fileName || val.filename || val.description || val.descricao || val.label).trim()
-                : '';
-              const kindOk = kind && kind.length <= 60 ? kind : '';
-              if (kindOk && nome) {
-                const kNorm = P.normalizar(kindOk);
-                const nNorm = P.normalizar(nome);
-                if (nNorm.includes(kNorm)) partesTit.push(nome);
-                else if (kNorm.includes(nNorm)) partesTit.push(kindOk);
-                else partesTit.push(kindOk, nome);
-              } else if (nome) {
-                partesTit.push(nome);
-              } else if (kindOk) {
-                partesTit.push(kindOk);
-              }
-              const tituloOf = compactar(partesTit.join(' - ')).slice(0, 110);
-              const dtOf = formatarDataApi(val.date || val.data || val.publishedAt || val.createdAt || val.filingDate || val.juntada);
+              const tituloOf = ctxAtual.titulo;
+              const dtOf = ctxAtual.data;
+              let metaReg = null;
               if (tituloOf.length >= 3) {
-                registrarMetaDoc({
+                metaReg = registrarMetaDoc({
                   url: urlCand,
                   pdfUrl: urlCand.includes('?') ? urlCand : undefined,
                   cdDoc: cd,
@@ -2948,17 +3045,107 @@
                 });
                 qtd++;
               }
+              if (ctxAtual.attId && catalogoJbIds.size < 400) {
+                catalogoJbIds.set(ctxAtual.attId, metaReg || registrarMetaDoc({
+                  url: urlCand,
+                  pdfUrl: urlCand.includes('?') ? urlCand : undefined,
+                  cdDoc: cd,
+                  titulo: tituloOf || 'Anexo Jusbrasil',
+                  data: dtOf,
+                  tituloOficial: tituloOf.length >= 3
+                }));
+              }
             }
+          } else if (pareceAnexo && attIdProp && (tituloProp.length >= 3 || dtProp) && catalogoJbIds.size < 400 && !catalogoJbIds.has(attIdProp)) {
+            const metaId = registrarMetaDoc({
+              url: 'jbatt://' + attIdProp,
+              cdDoc: 'jbatt_' + attIdProp,
+              titulo: tituloProp || 'Anexo Jusbrasil',
+              data: dtProp,
+              tituloOficial: tituloProp.length >= 3
+            });
+            catalogoJbIds.set(attIdProp, metaId);
+            qtd++;
           }
           for (const v of Object.values(val)) {
-            if (v && typeof v === 'object') andar(v, prof + 1);
+            if (v && typeof v === 'object') andar(v, prof + 1, ctxAtual);
           }
         }
       };
-      andar(parsed, 0);
+      andar(parsed, 0, null);
     } catch (e) {}
     return qtd;
   }
+
+  function listarJbIdsPendentes() {
+    if (!jbMoldePronto || jbLoteFalhou || !catalogoJbIds.size) return [];
+    const pends = [];
+    for (const [id, meta] of catalogoJbIds.entries()) {
+      if (jbIdsResolvidos.has(id)) continue;
+      if (meta && meta.lido) { jbIdsResolvidos.add(id); continue; }
+      if (meta && meta.url && !meta.url.startsWith('jbatt://') && cache.has(chaveCacheUrl(meta.url))) {
+        jbIdsResolvidos.add(id);
+        continue;
+      }
+      pends.push(id);
+      if (pends.length >= 150) break;
+    }
+    return pends;
+  }
+
+  function resolverLoteSignedUrlsJb() {
+    if (!jbMoldePronto || jbLoteEmAndamento || jbLoteFalhou) return Promise.resolve(0);
+    const ids = listarJbIdsPendentes();
+    if (!ids.length) return Promise.resolve(0);
+    const sid = sessaoId;
+    const reqId = 'jblote_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    jbLoteEmAndamento = true;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        jbLotePendentes.delete(reqId);
+        if (sid === sessaoId) jbLoteEmAndamento = false;
+        resolve(0);
+      }, 28000);
+      jbLotePendentes.set(reqId, { resolve, sid, timer });
+      try {
+        window.postMessage({ __izanagi: true, tipo: 'RESOLVER_SIGNED_URLS', reqId, ids, reqHref: location.href }, TARGET_ORIGIN_LOCAL);
+      } catch (e) {
+        clearTimeout(timer);
+        jbLotePendentes.delete(reqId);
+        jbLoteEmAndamento = false;
+        resolve(0);
+      }
+    });
+  }
+
+  function vincularCardTurboJb(tCard, dataCard, elCard) {
+    if (!jbIdsResolvidos.size || !catalogoJbIds.size || !tCard) return false;
+    const txNorm = P.normalizar(String(tCard).replace(/\.pdf\b/gi, ''));
+    for (const [id, meta] of catalogoJbIds.entries()) {
+      if (!jbIdsResolvidos.has(id) || !meta || !meta.titulo) continue;
+      if (meta.__jbCardVinculado && meta.__jbCardVinculado.isConnected) {
+        if (meta.__jbCardVinculado === elCard) return true;
+        continue;
+      }
+      const titNorm = P.normalizar(meta.titulo.replace(/\.pdf$/i, '').trim());
+      const parteEsp = titNorm.includes(' - ') ? titNorm.split(' - ').slice(1).join(' - ').trim() : titNorm;
+      const bateTit = (titNorm.length >= 4 && txNorm.includes(titNorm)) || (parteEsp.length >= 6 && txNorm.includes(parteEsp));
+      if (!bateTit) continue;
+      if (meta.data && dataCard && meta.data !== dataCard) continue;
+      meta.__jbCardVinculado = elCard;
+      meta.elLink = elCard;
+      meta.elLinha = elCard;
+      if (meta.elLinks) meta.elLinks.add(elCard);
+      if (meta.lido || meta.escaneado) atualizarBadgeNaPagina(meta);
+      return true;
+    }
+    return false;
+  }
+
+  document.__izanagiJbMoldePronto = () => jbMoldePronto;
+  document.__izanagiJbTemPendentesLote = () => jbMoldePronto && !jbLoteEmAndamento && !jbLoteFalhou && listarJbIdsPendentes().length > 0;
+  document.__izanagiJbResolverLote = resolverLoteSignedUrlsJb;
+  document.__izanagiJbCardJaResolvido = vincularCardTurboJb;
 
   function contarCnjsValidosUnicos(str) {
     const s = String(str || '');
@@ -2985,6 +3172,71 @@
         if (typeof document.__izanagiOnPaginacaoFim === 'function') document.__izanagiOnPaginacaoFim();
         return;
       }
+      if (d.tipo === 'SIGNED_URL_TPL_READY' && ev.source === window) {
+        jbMoldePronto = true;
+        jbLoteFalhou = false;
+        if (!document.__izanagiJbLendoPdfs && opts.autoAnexos && !EH_TRABALHISTA && (!IS_TOP || !ehPaginaDeLista()) && listarJbIdsPendentes().length > 0) {
+          resolverLoteSignedUrlsJb().then(() => { reaplicarBadgesPendentes(); agendarUI(); });
+        }
+        return;
+      }
+      if ((d.tipo === 'SIGNED_URLS_CHUNK' || d.tipo === 'SIGNED_URLS_RESP') && ev.source === window) {
+        if (d.reqHref) {
+          try {
+            const rLoteReq = chaveRotaSpa(d.reqHref);
+            const rLoteAtual = chaveRotaSpa(location.href);
+            if (rLoteReq && rLoteAtual && rLoteReq !== rLoteAtual) {
+              if (d.tipo === 'SIGNED_URLS_RESP' && d.reqId && jbLotePendentes.has(d.reqId)) {
+                const pendOld = jbLotePendentes.get(d.reqId);
+                clearTimeout(pendOld.timer);
+                jbLotePendentes.delete(d.reqId);
+                jbLoteEmAndamento = false;
+                pendOld.resolve(0);
+              }
+              return;
+            }
+          } catch (e) {}
+        }
+        const itensLote = Array.isArray(d.itens) ? d.itens : [];
+        if (d.tipo === 'SIGNED_URLS_CHUNK' && (!IS_TOP || !ehPaginaDeLista())) {
+          for (const it of itensLote) {
+            if (!it || !it.url || !ehUrlPermitidaRede(it.url)) continue;
+            if (it.id) jbIdsResolvidos.add(it.id);
+            if (urlsPdfJsonSessao.size < 300) urlsPdfJsonSessao.add(it.url);
+            const cdIt = extrairCdDoc(it.url);
+            const catMeta = (it.id && catalogoJbIds.get(it.id)) || null;
+            const infoLote = catMeta
+              ? {
+                  url: it.url,
+                  pdfUrl: it.url,
+                  cdDoc: cdIt || catMeta.cdDoc,
+                  titulo: catMeta.titulo,
+                  data: catMeta.data,
+                  tituloOficial: !!catMeta.tituloOficial,
+                  elLink: catMeta.elLink || null,
+                  elLinha: catMeta.elLinha || null
+                }
+              : { url: it.url, pdfUrl: it.url, cdDoc: cdIt, titulo: 'Peça / Documento' };
+            const metaLote = registrarMetaDoc(infoLote);
+            if (it.id && metaLote) catalogoJbIds.set(it.id, metaLote);
+            lerAnexo(it.url, 0, metaLote).then(agendarUI);
+          }
+        }
+        if (d.tipo === 'SIGNED_URLS_RESP') {
+          jbLoteEmAndamento = false;
+          const totalResolv = itensLote.length;
+          if (!d.ok || totalResolv === 0) jbLoteFalhou = true;
+          if (d.reqId && jbLotePendentes.has(d.reqId)) {
+            const pend = jbLotePendentes.get(d.reqId);
+            clearTimeout(pend.timer);
+            jbLotePendentes.delete(d.reqId);
+            pend.resolve(totalResolv);
+          }
+          reaplicarBadgesPendentes();
+          agendarUI();
+        }
+        return;
+      }
       if (d.tipo === 'POPUP_URL' && ev.source === window && typeof d.url === 'string') {
         if (IS_TOP) verificarProcesso();
         if (d.reqHref) {
@@ -3004,6 +3256,8 @@
           );
         } catch (e) {}
         if (!uOk) return;
+        // Se este documento já está em cache (ex.: preview pré-carregado ou resolvido pelo Turbo GraphQL), não interfere no card atual da fila!
+        if (cache.has(chaveCacheUrl(d.url))) return;
         if (document.__izanagiJbDocAtual) document.__izanagiJbDocAtual.urlRecebida = true;
         if (document.__izanagiTjmaDocAtual) document.__izanagiTjmaDocAtual.pdfRecebido = true;
         if (document.__izanagiTjmtDocAtual) document.__izanagiTjmtDocAtual.pdfRecebido = true;
@@ -3083,11 +3337,15 @@
               }
               return '';
             };
-            const DESC_KEYS = ['descricao', 'description', 'movimento', 'movimentacao', 'des_movimento', 'descMovimento', 'dsc_movimento', 'desc_movimento', 'des_movimentacao', 'ds_movimento', 'txt_movimento', 'descricaoMovimento', 'historico', 'texto', 'text', 'title', 'complemento', 'nome', 'detalhe'];
+            const DESC_KEYS = ['descricao', 'description', 'movimento', 'movimentacao', 'des_movimento', 'descMovimento', 'dsc_movimento', 'desc_movimento', 'des_movimentacao', 'ds_movimento', 'txt_movimento', 'descricaoMovimento', 'historico', 'texto', 'text', 'title', 'titulo', 'complemento', 'nome', 'detalhe'];
             const DATA_KEYS = ['data', 'date', 'dataHora', 'dataMovimentacao', 'dataMovimento', 'movementDate', 'createdAt', 'dat_movimento', 'dtMovimento', 'dt_movimento', 'dta_movimento', 'dt_movimentacao', 'dtMovimentacao', 'data_movimento', 'data_mov', 'dat_mov', 'dh_movimento', 'data_hora', 'dataPublicacao', 'dataCadastro'];
-            const pareceArrayMovs = (arr) => arr.some((it) => it && typeof it === 'object' && !!lerCampo(it, DESC_KEYS) && !!lerCampo(it, DATA_KEYS));
+            const desenrolarNo = (it) => (it && typeof it === 'object' && it.node && typeof it.node === 'object') ? it.node : it;
+            const pareceArrayMovs = (arr) => arr.some((rawIt) => {
+              const it = desenrolarNo(rawIt);
+              return it && typeof it === 'object' && !!lerCampo(it, DESC_KEYS) && !!lerCampo(it, DATA_KEYS);
+            });
             const coletarMovsJson = (o, prof, emListaMov) => {
-              if (!o || prof > 6) return;
+              if (!o || prof > 10) return;
               if (Array.isArray(o)) {
                 if (!emListaMov && !pareceArrayMovs(o.slice(0, 5))) {
                   for (const it of o.slice(0, 50)) {
@@ -3095,7 +3353,8 @@
                   }
                   return;
                 }
-                for (const it of o.slice(0, 500)) {
+                for (const rawIt of o.slice(0, 500)) {
+                  const it = desenrolarNo(rawIt);
                   if (it && typeof it === 'object') {
                     const desc = lerCampo(it, DESC_KEYS);
                     const dtRaw = lerCampo(it, DATA_KEYS);
@@ -3121,7 +3380,7 @@
               } else if (typeof o === 'object') {
                 for (const [k, v] of Object.entries(o)) {
                   if (!v || typeof v !== 'object') continue;
-                  const ehMovKey = /moviment|andament|evento|historico/i.test(k);
+                  const ehMovKey = /moviment|andament|evento|historico|timeline|edges|nodes|items|itensProcesso/i.test(k);
                   if (Array.isArray(v)) coletarMovsJson(v, prof + 1, ehMovKey);
                   else coletarMovsJson(v, prof + 1, false);
                 }
@@ -3220,18 +3479,37 @@
                 if (urlsPdfJsonSessao.size < 300) urlsPdfJsonSessao.add(uS);
               }
               if ((opts.autoAnexos || jbDocCtx || docAtivoCtx) && !EH_TRABALHISTA) {
-                if (urlsPdfJson.length && jbDocCtx) jbDocCtx.urlRecebida = true;
+                if (urlsPdfJson.length && jbDocCtx && (ehSoSignedUrl || urlsPdfJson.length === 1)) jbDocCtx.urlRecebida = true;
+                const gqlAttId = typeof d.gqlAttachmentId === 'string' ? d.gqlAttachmentId : '';
+                const catPorId = (gqlAttId && urlsPdfJson.length === 1 && catalogoJbIds.get(gqlAttId)) || null;
+                if (gqlAttId && urlsPdfJson.length === 1) jbIdsResolvidos.add(gqlAttId);
                 for (const uLimpa of urlsPdfJson) {
                   const cdU = extrairCdDoc(uLimpa);
                   const exU = obterMetaDoc(uLimpa, cdU);
-                  // Se o catálogo oficial já conhece esse hash, mantém o título/data oficiais mas vincula elLink/elLinha do card clicado para exibir o selo na página!
-                  const jbCtxFresco = !!(jbDocCtx && (Date.now() - (jbDocCtx.ts || 0) < 2500));
-                  const infoAssinada = (exU && exU.tituloOficial)
-                    ? { url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU, elLink: jbCtxFresco ? jbDocCtx.elLink : null, elLinha: jbCtxFresco ? jbDocCtx.elLinha : null }
-                    : jbCtxFresco
-                      ? Object.assign({ url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU }, jbDocCtx)
-                      : { url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU, titulo: 'Peça / Documento' };
+                  // Só vincula elLink do card clicado quando há exatamente 1 URL na resposta (evita colar 10 PDFs de catálogo no mesmo card!)
+                  const jbCtxFresco = !!(jbDocCtx && urlsPdfJson.length === 1 && (Date.now() - (jbDocCtx.ts || 0) < 2500));
+                  const podeVincularCard = jbCtxFresco && (ehSoSignedUrl || !exU);
+                  let infoAssinada;
+                  if (catPorId && catPorId.tituloOficial) {
+                    infoAssinada = {
+                      url: uLimpa,
+                      pdfUrl: uLimpa,
+                      cdDoc: cdU || catPorId.cdDoc,
+                      titulo: catPorId.titulo,
+                      data: catPorId.data,
+                      tituloOficial: true,
+                      elLink: podeVincularCard ? jbDocCtx.elLink : (catPorId.elLink || null),
+                      elLinha: podeVincularCard ? jbDocCtx.elLinha : (catPorId.elLinha || null)
+                    };
+                  } else if (exU && exU.tituloOficial) {
+                    infoAssinada = { url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU, elLink: podeVincularCard ? jbDocCtx.elLink : null, elLinha: podeVincularCard ? jbDocCtx.elLinha : null };
+                  } else if (podeVincularCard) {
+                    infoAssinada = Object.assign({ url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU }, jbDocCtx);
+                  } else {
+                    infoAssinada = { url: uLimpa, pdfUrl: uLimpa, cdDoc: cdU, titulo: 'Peça / Documento' };
+                  }
                   const metaAssinada = registrarMetaDoc(infoAssinada);
+                  if (gqlAttId && urlsPdfJson.length === 1 && metaAssinada) catalogoJbIds.set(gqlAttId, metaAssinada);
                   lerAnexo(uLimpa, 0, metaAssinada).then(agendarUI);
                 }
               }
@@ -4266,6 +4544,11 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.8.0', [
+        'Jusbrasil BGC Turbo (Bloco 1 — resolução em lote de SignedUrl via GraphQL): após capturar o molde vivo da 1ª chamada SignedUrl, o Izanagi resolve os demais anexos do catálogo em lotes GraphQL (5 por lote) com pool paralelo de 6 downloads cloud — leitura de processos com 30–100+ cartinhas até 10× mais rápida e sem clicar uma por uma!',
+        'Separação individual de lotes Apollo Batch no interceptor: cada operação do lote GraphQL (ex.: GroupProfileViewer vs TimelineQuery vs SignedUrl) é despachada e filtrada separadamente, eliminando definitivamente vazamento de dados da conta logada quando misturados no mesmo batch.',
+        'Correções nas cartinhas do Jusbrasil & paridade com Juspro: corrigidos cards duplicados com mesmo título/data (chave indexada por ocorrência), duplo-clique no sub-botão Download, vazamento de abas/popups ao trocar de sub-aba SPA, condição de corrida em POPUP_URL/catálogo, selos em .pdf/<button>/<a>, anexos .html no GCS/S3 com ID cloud_<hash>, URLs assinadas expiradas na revarredura, Relay edges/node em TimelineQuery (profundidade 10) e ativação do fluxo interativo + timeline no Juspro.'
+      ]],
       ['4.7.34', [
         'Leitura de PDFs locais (file:///*.pdf, ex.: Downloads): corrigido o erro onde window.fetch("file:///...") falhava no Chrome mesmo com "Permitir acesso aos URLs de arquivo" ativado ("0 PDFs lidos") — agora lê nativamente via XMLHttpRequest (arraybuffer) com fallback seguro BG_FETCH_FILE no Service Worker restrito exclusivamente ao PDF aberto na aba.'
       ]],

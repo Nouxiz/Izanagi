@@ -87,8 +87,8 @@
     // TJDFT legado (cgi-bin/tjcgi1?...&SEQAND=... ou SEQ=...)
     const mTjdft = /tjcgi1\?[^#]*\b(SEQAND|SEQ)=([\w-]+)/i.exec(u || '');
     if (mTjdft) return 'tjdft_' + mTjdft[1].toLowerCase() + '_' + mTjdft[2];
-    // Hash único de anexos em GCS/S3 (Jusbrasil BGC / Juspro): independe de assinatura temporária (?X-Goog-Signature=...)
-    const mCloud = /(?:storage\.googleapis\.com|amazonaws\.com)\/(?:[^?#]*\/)?([a-f0-9]{16,64}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.pdf(?:[?#]|$)/i.exec(u || '');
+    // Hash único de anexos em GCS/S3 (Jusbrasil BGC / Juspro — PDF, HTML PJe ou RTF): independe de assinatura temporária (?X-Goog-Signature=...)
+    const mCloud = /(?:storage\.googleapis\.com|amazonaws\.com)\/(?:[^?#]*\/)?([a-f0-9]{16,64}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.(?:pdf|html?|rtf|txt|docx?)(?:[?#]|$)/i.exec(u || '');
     if (mCloud) return 'cloud_' + mCloud[1].toLowerCase();
     // No PJe 2.x, o ID do documento aparece no começo do texto do link na timeline (ex.: "12345678 - Certidão / Carta")
     if (texto) {
@@ -1236,8 +1236,8 @@
     _ehUrlDetalheJb(win) {
       const pth = (win.location && win.location.pathname) || '';
       const href = (win.location && win.location.href) || '';
-      if (/\/processos?\/(?:nome|busca|pesquisa|oab|cnpj|cpf|pessoas?|[a-z]{2}\/?$)/i.test(pth)) return false;
-      return /\/processos?\/[^/?#]+/i.test(pth) || /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/.test(href);
+      if (/\/(?:processos?|lawsuits?)\/(?:nome|busca|pesquisa|oab|cnpj|cpf|pessoas?|[a-z]{2}\/?$)/i.test(pth)) return false;
+      return /\/(?:processos?|lawsuits?)\/[^/?#]+/i.test(pth) || /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/.test(href);
     },
     prepararPagina(doc) {
       if (!doc) return;
@@ -1246,11 +1246,13 @@
         // Só expande movimentações na página de DETALHE de um processo (nunca em páginas de pesquisa/lista!)
         if (!AdapterJusbrasil._ehUrlDetalheJb(win)) return;
         const gen = doc.__izanagiGen || 0;
-        if (doc.__izanagiJbLoopMais || !docVivo(doc, gen) || (doc.__izanagiJbCliquesMais || 0) >= 60) return;
+        const chaveAba = /\/documentos\b/i.test((win.location && win.location.pathname) || '') ? 'docs' : 'movs';
+        if (!doc.__izanagiJbCliquesPorAba) doc.__izanagiJbCliquesPorAba = { movs: 0, docs: 0 };
+        if (doc.__izanagiJbLoopMais || !docVivo(doc, gen) || (doc.__izanagiJbCliquesPorAba[chaveAba] || 0) >= 45) return;
 
         // Dispara imediatamente se já há botão visível (inclusive ao trocar de aba no SPA)
         const btnAgora = AdapterJusbrasil._acharBotaoCarregarMais(doc, win, false);
-        if (!btnAgora && doc.__izanagiJbInitMais) return;
+        if (!btnAgora && doc.__izanagiJbInitMais === chaveAba) return;
 
         doc.__izanagiJbLoopMais = true;
         ocuparDoc(doc, 1);
@@ -1265,20 +1267,20 @@
           if ((doc.__izanagiGen || 0) === gen) {
             doc.__izanagiJbLoopMais = false;
             ocuparDoc(doc, -1);
-            if (marcarInit) doc.__izanagiJbInitMais = true;
+            if (marcarInit) doc.__izanagiJbInitMais = chaveAba;
           }
           if (cliquesNesteCiclo > 0 && docVivo(doc, gen) && !doc.__izanagiJbLendoPdfs && typeof doc.__izanagiOnPaginacaoFim === 'function') {
             setTimeout(() => {
               if (docVivo(doc, gen) && !doc.__izanagiJbLendoPdfs) {
                 try { doc.__izanagiOnPaginacaoFim(); } catch (e) {}
               }
-            }, 350);
+            }, 250);
           }
         };
 
         const expandirProximoLote = () => {
           try {
-            if (!docVivo(doc, gen) || (doc.__izanagiJbCliquesMais || 0) >= 60) {
+            if (!docVivo(doc, gen) || (doc.__izanagiJbCliquesPorAba[chaveAba] || 0) >= 45) {
               encerrarLoopMais(true);
               return;
             }
@@ -1291,7 +1293,7 @@
                   btn.__izanagiJbMaisIgnorar = true;
                   ultimoBtn = null;
                   estagnado = 0;
-                  setTimeout(expandirProximoLote, 120);
+                  setTimeout(expandirProximoLote, 100);
                   return;
                 }
               } else {
@@ -1299,6 +1301,7 @@
                 ultimoDomSig = domSig;
                 estagnado = 0;
               }
+              doc.__izanagiJbCliquesPorAba[chaveAba] = (doc.__izanagiJbCliquesPorAba[chaveAba] || 0) + 1;
               doc.__izanagiJbCliquesMais = (doc.__izanagiJbCliquesMais || 0) + 1;
               cliquesNesteCiclo++;
               tentativasVazias = 0;
@@ -1307,18 +1310,18 @@
                 try { btn.scrollIntoView({ block: 'nearest' }); } catch (e) {}
               }
               clicarSeguro(btn, win);
-              setTimeout(expandirProximoLote, 500);
+              setTimeout(expandirProximoLote, 380);
               return;
             }
-            if (AdapterJusbrasil._acharBotaoCarregarMais(doc, win, true) && esperasCarregando < 15) {
+            if (AdapterJusbrasil._acharBotaoCarregarMais(doc, win, true) && esperasCarregando < 12) {
               esperasCarregando++;
-              setTimeout(expandirProximoLote, 350);
+              setTimeout(expandirProximoLote, 250);
               return;
             }
-            const limiteVazias = cliquesNesteCiclo > 0 ? 10 : 5;
+            const limiteVazias = cliquesNesteCiclo > 0 ? 4 : 2;
             if (tentativasVazias < limiteVazias) {
               tentativasVazias++;
-              setTimeout(expandirProximoLote, 350);
+              setTimeout(expandirProximoLote, 250);
               return;
             }
             encerrarLoopMais(true);
@@ -1327,7 +1330,7 @@
           }
         };
 
-        setTimeout(expandirProximoLote, btnAgora ? 120 : 350);
+        setTimeout(expandirProximoLote, btnAgora ? 100 : 250);
       } catch (e) {}
     },
     lerAnexosInterativos(doc, forcar) {
@@ -1348,33 +1351,59 @@
           });
         }
         const gen = doc.__izanagiGen || 0;
-        const chaveCardJb = (t) => t.toLowerCase().slice(0, 120);
+        const chaveCardJb = (t, occ) => t.toLowerCase().slice(0, 140) + '#' + (occ || 0);
+        const temAncestralLido = (el) => {
+          let p = el && el.parentElement;
+          let lim = 0;
+          while (p && p !== doc.body && lim++ < 8) {
+            if (p.__izanagiJbLido) return true;
+            p = p.parentElement;
+          }
+          return false;
+        };
 
         const acharCardsDocs = () => {
-          const candidatos = Array.from(doc.querySelectorAll('[role="button"], button, a')).filter((el) => {
-            if (el.offsetParent === null || el.__izanagiJbLido) return false;
-            if (el.closest('#izanagi-panel')) return false;
+          const naAbaDocs = /\/documentos\b/i.test((win.location && win.location.pathname) || '')
+            || !!doc.querySelector('iframe[src*="storage.googleapis.com"], iframe[src*="amazonaws.com"], a[href*="storage.googleapis.com"], a[href*="amazonaws.com"]');
+          const todos = Array.from(doc.querySelectorAll('[role="button"], button, a')).filter((el) => {
+            if (el.offsetParent === null || el.__izanagiJbLido || temAncestralLido(el)) return false;
+            if (el.closest('#izanagi-panel, header, nav, footer')) return false;
             if (el.tagName === 'A') {
               const hr = (el.getAttribute('href') || '').trim();
               if (hr && !/^(?:#|javascript:)/i.test(hr)) {
                 try {
                   const u = new URL(hr, win.location.href);
                   if (u.origin !== win.location.origin && !HOST_PERMITIDO_ADAPTER.test(u.hostname)) return false;
-                  if (u.origin === win.location.origin && u.pathname !== win.location.pathname && !/\.pdf(?:[?#]|$)|\/attachments\//i.test(u.pathname)) return false;
+                  if (u.origin === win.location.origin && u.pathname !== win.location.pathname && !/\.(?:pdf|html?|rtf)(?:[?#]|$)|\/(?:attachments|documentos|anexos)\//i.test(u.pathname)) return false;
                 } catch (e) {}
               }
             }
             const t = compactar(textoDe(el));
             if (t.length < 6 || t.length > 260) return false;
-            if (doc.__izanagiJbClicados && doc.__izanagiJbClicados.has(chaveCardJb(t))) return false;
-            if (/^(?:atualizar\s+processo|processo\s+atualizado|ver\s+resumo|vis[aã]o\s+geral|movimenta[cç][õo]es|documentos|fazer\s+nova\s+pesquisa|in[ií]cio|imprimir|fechar|carregar\s+mais|ver\s+mais|acessar\s+processo|minha\s+conta|fechar\s+pesquisa|mover\s+barra)$/i.test(t)) return false;
-            if (/^mover\s+barra\s+de\s+rolagem/i.test(t)) return false;
+            // Nunca clica no botão "Download" / "Visualizar original" solto fora do card pai (evita duplo clique!)
+            if (/^(?:download|baixar|visualizar\s+original|abrir\s+original)$/i.test(t)) return false;
+            if (/^(?:atualizar\s+processo|processo\s+atualizado|ver\s+resumo|vis[aã]o\s+geral|movimenta[cç][õo]es|documentos(?:\s*\(?\d+\)?)?|fazer\s+nova\s+pesquisa|in[ií]cio|imprimir|fechar|carregar\s+mais|ver\s+mais|acessar\s+processo|minha\s+conta|fechar\s+pesquisa|mover\s+barra|abrir\s+ajuda)$/i.test(t)) return false;
+            if (/^mover\s+barra\s+de\s+rolagem|^atualizado\s+em\s+\d{2}\/\d{2}\/\d{4}/i.test(t)) return false;
             const temDownload = /\b(?:download|visualizar\s+original)\b/i.test(t);
             const temPaginaDoc = /-\s*p[aá]ginas?\s+[\d.]+/i.test(t) && /\b\d{2}\/\d{2}\/\d{4}\b/.test(t);
-            const temDataEChevron = /\b\d{2}\/\d{2}\/\d{4}\b/.test(t) && !!el.querySelector('svg');
+            const temDataEChevron = naAbaDocs && /\b\d{2}\/\d{2}\/\d{4}\b/.test(t) && !!el.querySelector('svg') && !/\b(?:andamento|movimenta[cç][aã]o|publica[cç][aã]o\s+em)\b/i.test(t);
             return temDownload || temPaginaDoc || temDataEChevron;
           });
-          return candidatos.filter((el) => !candidatos.some((outro) => outro !== el && outro.contains(el)));
+          // Filtra apenas cards externos (sem outro candidato ancestral)
+          const externos = todos.filter((el) => !todos.some((outro) => outro !== el && outro.contains(el)));
+          // Permite múltiplos cards com mesmo título + data (ex.: dois "Termo de Comparecimento 09/04/2026") usando índice de ocorrência
+          const contOcc = new Map();
+          const saida = [];
+          for (const el of externos) {
+            const tBase = compactar(textoDe(el)).toLowerCase().slice(0, 140);
+            const occ = contOcc.get(tBase) || 0;
+            contOcc.set(tBase, occ + 1);
+            const ck = chaveCardJb(tBase, occ);
+            if (doc.__izanagiJbClicados && doc.__izanagiJbClicados.has(ck)) continue;
+            el.__izanagiJbChave = ck;
+            saida.push(el);
+          }
+          return saida;
         };
 
         const acharContainerScrollLista = (elRef) => {
@@ -1414,6 +1443,7 @@
           let ultimoBtnCard = null;
           let ultimoTotalCards = 0;
           let estagnadoCard = 0;
+          let loteTurboRodando = false;
           const pathsPreviewNotificados = new Set();
           let containerLista = filaInicial.length ? acharContainerScrollLista(filaInicial[0]) : null;
           const tgtOrigin = originSeguro(win);
@@ -1433,20 +1463,65 @@
             if ((doc.__izanagiGen || 0) === gen) {
               doc.__izanagiJbLendoPdfs = false;
               ocuparDoc(doc, -1);
+              if (typeof doc.__izanagiReaplicarBadges === 'function') {
+                setTimeout(() => { if (docVivo(doc, gen)) try { doc.__izanagiReaplicarBadges(); } catch (e) {} }, 180);
+              }
               setTimeout(() => {
                 if (docVivo(doc, gen) && !doc.__izanagiJbLendoPdfs) doc.__izanagiJbDocAtual = null;
-              }, 2000);
+              }, 800);
               setTimeout(() => {
                 if ((doc.__izanagiGen || 0) === gen) {
                   try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_ABERTURA', ativo: false }, tgtOrigin); } catch (e) {}
                 }
-              }, 2200);
+              }, 450);
             }
+          };
+
+          const lerUrlPreviewAtual = () => {
+            const candidatosPrev = Array.from(doc.querySelectorAll('a[href*="storage.googleapis.com"], a[href*="amazonaws.com"], iframe[src*="storage.googleapis.com"], iframe[src*="amazonaws.com"], embed[src*="storage.googleapis.com"], embed[src*="amazonaws.com"]'));
+            const lv = candidatosPrev.find((el) => {
+              if (el.closest('#izanagi-panel')) return false;
+              const u = el.getAttribute('href') || el.getAttribute('src') || '';
+              return /\.(?:pdf|html?|rtf)(?:[?#]|$)|\/(?:attachments|anexos-processos)\//i.test(u);
+            });
+            if (!lv) return { url: '', path: '' };
+            const u = lv.getAttribute('href') || lv.getAttribute('src') || '';
+            try { return { url: u, path: new URL(u).pathname }; } catch (e) { return { url: u, path: u.split('?')[0] }; }
+          };
+
+          // Se já existe um documento pré-carregado no painel de preview antes mesmo do 1º clique, despacha imediatamente sem queimar 1,43s!
+          const prevInicial = lerUrlPreviewAtual();
+          if (prevInicial.url && ehUrlHttp(prevInicial.url) && prevInicial.path) {
+            pathsPreviewNotificados.add(prevInicial.path);
+            try { win.postMessage({ __izanagi: true, tipo: 'POPUP_URL', url: prevInicial.url, reqHref: rotaInicioJb }, tgtOrigin); } catch (e) {}
+          }
+
+          const tentarTurboGraphql = (onDone) => {
+            if (loteTurboRodando || typeof doc.__izanagiJbResolverLote !== 'function') { onDone(false); return; }
+            loteTurboRodando = true;
+            Promise.resolve(doc.__izanagiJbResolverLote()).then((qtdResolv) => {
+              loteTurboRodando = false;
+              onDone(Number(qtdResolv || 0) > 0);
+            }).catch(() => {
+              loteTurboRodando = false;
+              onDone(false);
+            });
           };
 
           const abrirProximoCard = () => {
             try {
               if (!mesmaRotaJb()) { encerrarJbPdfs(); return; }
+              // Se o molde SignedUrl GraphQL já foi capturado e há IDs pendentes no catálogo, resolve tudo em lote (10x mais rápido)!
+              if (typeof doc.__izanagiJbTemPendentesLote === 'function' && doc.__izanagiJbTemPendentesLote()) {
+                tentarTurboGraphql((resolveu) => {
+                  if (!docVivo(doc, gen) || !mesmaRotaJb()) { encerrarJbPdfs(); return; }
+                  if (resolveu && typeof doc.__izanagiReaplicarBadges === 'function') {
+                    try { doc.__izanagiReaplicarBadges(); } catch (e) {}
+                  }
+                  setTimeout(abrirProximoCard, 80);
+                });
+                return;
+              }
               const fila = docVivo(doc, gen) ? acharCardsDocs() : [];
               if (fila.length && (!containerLista || !containerLista.isConnected)) {
                 containerLista = acharContainerScrollLista(fila[0]);
@@ -1455,17 +1530,17 @@
                 if (docVivo(doc, gen) && containerLista && containerLista.isConnected && rolagens < 30 && containerLista.scrollTop + containerLista.clientHeight < containerLista.scrollHeight - 10) {
                   rolagens++;
                   containerLista.scrollTop += Math.max(250, Math.floor(containerLista.clientHeight * 0.8));
-                  setTimeout(abrirProximoCard, 300);
+                  setTimeout(abrirProximoCard, 250);
                   return;
                 }
                 if (docVivo(doc, gen)) {
-                  if ((doc.__izanagiJbLoopMais || (!AdapterJusbrasil._acharBotaoCarregarMais(doc, win, false) && AdapterJusbrasil._acharBotaoCarregarMais(doc, win, true))) && esperasMais < 15) {
+                  if ((doc.__izanagiJbLoopMais || (!AdapterJusbrasil._acharBotaoCarregarMais(doc, win, false) && AdapterJusbrasil._acharBotaoCarregarMais(doc, win, true))) && esperasMais < 12) {
                     esperasMais++;
-                    setTimeout(abrirProximoCard, 350);
+                    setTimeout(abrirProximoCard, 250);
                     return;
                   }
                   const btnMais = AdapterJusbrasil._acharBotaoCarregarMais(doc, win, false);
-                  if (btnMais && cliquesMaisCards < 40 && (doc.__izanagiJbCliquesMais || 0) < 60) {
+                  if (btnMais && cliquesMaisCards < 40 && (doc.__izanagiJbCliquesMais || 0) < 80) {
                     const totalCards = doc.querySelectorAll('[role="button"], button, a').length;
                     if (btnMais === ultimoBtnCard && totalCards === ultimoTotalCards) {
                       estagnadoCard++;
@@ -1484,15 +1559,15 @@
                     cliquesMaisCards++;
                     doc.__izanagiJbCliquesMais = (doc.__izanagiJbCliquesMais || 0) + 1;
                     rolagens = 0;
-                    aguardandoNovoLote = 10;
+                    aguardandoNovoLote = 5;
                     try { btnMais.scrollIntoView({ block: 'nearest' }); } catch (e) {}
                     clicarSeguro(btnMais, win);
-                    setTimeout(abrirProximoCard, 550);
+                    setTimeout(abrirProximoCard, 420);
                     return;
                   }
                   if (aguardandoNovoLote > 0) {
                     aguardandoNovoLote--;
-                    setTimeout(abrirProximoCard, 350);
+                    setTimeout(abrirProximoCard, 260);
                     return;
                   }
                 }
@@ -1507,12 +1582,20 @@
               aguardandoNovoLote = 0;
               esperasMais = 0;
               const alvo = fila[0];
-              alvo.__izanagiJbLido = true;
               const tCard = compactar(textoDe(alvo));
-              if (doc.__izanagiJbClicados) doc.__izanagiJbClicados.add(chaveCardJb(tCard));
+              const mData = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(tCard);
+              // Se o card já recebeu selo vivo ou já foi resolvido em lote pelo Turbo GraphQL, pula sem clicar!
+              if ((alvo.__jrBadge && alvo.__jrBadge.isConnected)
+                || (typeof doc.__izanagiJbCardJaResolvido === 'function' && doc.__izanagiJbCardJaResolvido(tCard, mData ? mData[1] : '', alvo))) {
+                alvo.__izanagiJbLido = true;
+                if (doc.__izanagiJbClicados && alvo.__izanagiJbChave) doc.__izanagiJbClicados.add(alvo.__izanagiJbChave);
+                setTimeout(abrirProximoCard, 8);
+                return;
+              }
+              alvo.__izanagiJbLido = true;
+              if (doc.__izanagiJbClicados) doc.__izanagiJbClicados.add(alvo.__izanagiJbChave || chaveCardJb(tCard, idx));
               try { win.postMessage({ __izanagi: true, tipo: 'SILENCIAR_PING' }, tgtOrigin); } catch (e) {}
               idx++;
-              const mData = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(tCard);
               const tituloLimpo = tCard
                 .replace(/\b(?:download|visualizar\s+original)\b/gi, '')
                 .replace(/\b\d{2}\/\d{2}\/\d{4}\b/g, '')
@@ -1520,22 +1603,17 @@
                 .trim()
                 .slice(0, 100);
 
-              const lerUrlPreviewAtual = () => {
-                const candidatosPrev = Array.from(doc.querySelectorAll('a[href*="storage.googleapis.com"], a[href*="amazonaws.com"], iframe[src*="storage.googleapis.com"], iframe[src*="amazonaws.com"], embed[src*="storage.googleapis.com"], embed[src*="amazonaws.com"]'));
-                const lv = candidatosPrev.find((el) => {
-                  if (el.closest('#izanagi-panel')) return false;
-                  const u = el.getAttribute('href') || el.getAttribute('src') || '';
-                  return /\.pdf(?:[?#]|$)|\/attachments\//i.test(u);
-                });
-                if (!lv) return { url: '', path: '' };
-                const u = lv.getAttribute('href') || lv.getAttribute('src') || '';
-                try { return { url: u, path: new URL(u).pathname }; } catch (e) { return { url: u, path: u.split('?')[0] }; }
-              };
               const prevAntes = lerUrlPreviewAtual();
-              const prevAntesJaNotificado = !!(prevAntes.path && pathsPreviewNotificados.has(prevAntes.path));
-
               const subBtn = acharSubBotaoDownload(alvo);
+              if (subBtn) subBtn.__izanagiJbLido = true;
               const ehCardCerto = !!(subBtn || /\b(?:download|visualizar\s+original)\b/i.test(tCard) || /-\s*p[aá]ginas?\s+[\d.]+/i.test(tCard));
+
+              // Se o 1º card já corresponde ao preview pré-carregado, só clica se ainda precisamos capturar o molde SignedUrl
+              const precisaSondaMolde = !(typeof doc.__izanagiJbMoldePronto === 'function' && doc.__izanagiJbMoldePronto());
+              if (idx === 1 && prevInicial.url && !subBtn && !precisaSondaMolde) {
+                setTimeout(abrirProximoCard, 30);
+                return;
+              }
 
               doc.__izanagiJbDocAtual = {
                 titulo: tituloLimpo || 'Anexo Jusbrasil',
@@ -1544,6 +1622,7 @@
                 elLinha: alvo,
                 origemCard: true,
                 urlRecebida: false,
+                seq: idx,
                 ts: Date.now()
               };
 
@@ -1555,14 +1634,14 @@
               } catch (e) {}
               clicarSeguro(clickTarget, win);
 
-              // Aguarda a SignedUrl ou mudança no preview do documento (até 1,4s em cards de documento; sai imediato quando recebe URL)
+              // Aguarda a SignedUrl ou mudança no preview do documento (sai imediato quando recebe URL ou molde Turbo)
               let tentativasPrev = 0;
-              const maxTentPrev = ehCardCerto ? 14 : 4;
+              const maxTentPrev = ehCardCerto ? 12 : 4;
               const aguardarPreview = () => {
                 try {
                   if (!docVivo(doc, gen) || !mesmaRotaJb()) { encerrarJbPdfs(); return; }
                   if (doc.__izanagiJbDocAtual && doc.__izanagiJbDocAtual.urlRecebida) {
-                    setTimeout(abrirProximoCard, 60);
+                    setTimeout(abrirProximoCard, 55);
                     return;
                   }
                   tentativasPrev++;
@@ -1570,36 +1649,31 @@
                   if (prevAgora.url && ehUrlHttp(prevAgora.url) && prevAgora.path && prevAgora.path !== prevAntes.path) {
                     pathsPreviewNotificados.add(prevAgora.path);
                     try { win.postMessage({ __izanagi: true, tipo: 'POPUP_URL', url: prevAgora.url, reqHref: rotaInicioJb }, tgtOrigin); } catch (e) {}
-                    setTimeout(abrirProximoCard, 70);
+                    setTimeout(abrirProximoCard, 60);
                     return;
                   }
                   if (tentativasPrev < maxTentPrev) {
-                    setTimeout(aguardarPreview, 90);
+                    setTimeout(aguardarPreview, 85);
                   } else {
-                    // Caso o 1º card da lista já estivesse pré-carregado no painel de preview antes do clique
-                    if (idx === 1 && !prevAntesJaNotificado && prevAgora.url && ehUrlHttp(prevAgora.url) && prevAgora.path) {
-                      pathsPreviewNotificados.add(prevAgora.path);
-                      try { win.postMessage({ __izanagi: true, tipo: 'POPUP_URL', url: prevAgora.url, reqHref: rotaInicioJb }, tgtOrigin); } catch (e) {}
-                    }
-                    setTimeout(abrirProximoCard, ehCardCerto ? 70 : 50);
+                    setTimeout(abrirProximoCard, ehCardCerto ? 60 : 40);
                   }
                 } catch (e) {
                   encerrarJbPdfs();
                 }
               };
-              setTimeout(aguardarPreview, 100);
+              setTimeout(aguardarPreview, 90);
             } catch (e) {
               encerrarJbPdfs();
             }
           };
 
-          setTimeout(abrirProximoCard, 100);
+          setTimeout(abrirProximoCard, 80);
         };
 
         if (forcar && !acharCardsDocs().length) {
           const abaDocs = Array.from(doc.querySelectorAll('a, button, [role="tab"], [role="button"]')).find((el) => {
             if (el.offsetParent === null || el.closest('#izanagi-panel')) return false;
-            return /^documentos$/i.test(compactar(textoDe(el)));
+            return /^documentos(?:\s*\(?\d+\)?)?$/i.test(compactar(textoDe(el)));
           });
           if (abaDocs) {
             clicarSeguro(abaDocs, win);
@@ -1611,9 +1685,9 @@
                 return;
               }
               esperaAba++;
-              setTimeout(aguardarAbaDocs, 500);
+              setTimeout(aguardarAbaDocs, 400);
             };
-            setTimeout(aguardarAbaDocs, 500);
+            setTimeout(aguardarAbaDocs, 400);
             return;
           }
         }
@@ -1637,12 +1711,14 @@
     // Fallback para a nova timeline agrupada por data no app.jusbrasilsolucoes.com.br/bgc (cabeçalho dd/mm/aaaa + itens abaixo)
     coletarMovsDom(doc) {
       if (!doc || !doc.body) return [];
+      const pthAtual = (doc.defaultView && doc.defaultView.location && doc.defaultView.location.pathname) || '';
+      if (/\/documentos\b/i.test(pthAtual)) return [];
       const raiz = (typeof doc.querySelector === 'function' && doc.querySelector('main, [role="main"]')) || doc.body;
       const saida = [];
       const vistos = new Set();
+      // Evita el.innerText em massa (causava reflow síncrono de 100-400ms em cada mutação React)
       const textoComEspaco = (el) => {
         if (!el) return '';
-        if (el.innerText) return compactar(el.innerText);
         if (!el.childNodes || !el.childNodes.length) return compactar(el.textContent || '');
         const partes = [];
         const andar = (n) => {
@@ -1764,6 +1840,15 @@
     nome: 'Juspro',
     detectar(loc) {
       return /\bjuspro\./i.test(loc.hostname);
+    },
+    prepararPagina(doc) {
+      return AdapterJusbrasil.prepararPagina(doc);
+    },
+    lerAnexosInterativos(doc, forcar) {
+      return AdapterJusbrasil.lerAnexosInterativos(doc, forcar);
+    },
+    coletarMovsDom(doc) {
+      return AdapterJusbrasil.coletarMovsDom(doc);
     },
     seletoresMov: [
       'table tbody tr',
