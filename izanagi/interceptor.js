@@ -289,7 +289,7 @@
     const ct = (resp.headers && resp.headers.get('content-type')) || '';
     if (IGNORAR_CT_ESTATICO.test(ct)) return null;
     const len = Number((resp.headers && resp.headers.get('content-length')) || 0);
-    const ehApiProc = /ProcessosJudiciais|consultaprocessual|movimentac|graphql|apollo-batch/i.test(u);
+    const ehApiProc = /ProcessosJudiciais|consultaprocessual|pje-consulta-api|movimentac|graphql|apollo-batch/i.test(u);
     if (ehApiProc) {
       registrarDiag('FETCH_RESP', `${resp.status} ct="${ct || 'vazio'}" len=${len || '?'} ${u}`);
     }

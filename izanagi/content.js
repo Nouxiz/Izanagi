@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.8.1'; } catch (e) { return '4.8.1'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.8.2'; } catch (e) { return '4.8.2'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -235,6 +235,7 @@
   const safeDecode = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
   const compactar = (s) => (s || '').replace(/\s+/g, ' ').trim();
   const textoDe = (el) => (el && (el.innerText || el.textContent)) || '';
+  const SELETOR_CHROME_SITE = 'header, nav, footer, aside, [role="banner"], [role="navigation"], [role="contentinfo"], .navbar, .nav-menu, .mega-menu, .menu-wrapper, .menu-principal, [class*="mega-menu"], [class*="menu-mobile"], [class*="offcanvas"], .rodape, #header, #footer, #nav, #menu, .breadcrumb';
   function textoCorpoSemChrome(bodyEl) {
     if (!bodyEl) return '';
     const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'HEADER', 'NAV', 'FOOTER', 'TEMPLATE']);
@@ -727,12 +728,18 @@
     if (/\/ConsultaPublica\/listView\.seam\b/i.test(p) || !!document.querySelector('form[id="fPP"], [id^="fPP:"]')) {
       return true;
     }
-    // Tela de resultados múltiplos do e-SAJ (search.do retornando lista em vez de redirecionar para show.do)
+    // Tela de resultados múltiplos / busca do e-SAJ (open.do ou search.do retornando lista em vez de show.do)
+    if (/\/(?:cpopg5?|cposg5?)\/open\.do\b/i.test(p)) return true;
     if (/\/search\.do\b/i.test(p) && !document.getElementById('numeroProcesso') && !document.getElementById('tabelaTodasMovimentacoes') && !document.getElementById('tabelaUltimasMovimentacoes')) {
       return true;
     }
-    // Tela de busca do Projudi (TJPR/TJGO/etc.) sem movimentações abertas
+    // Tela de busca do Projudi / SEEU sem movimentações abertas
+    if (/[?&]actionType=iniciar\b/i.test(s)) return true;
     if (/projudi/i.test(location.hostname + p) && document.querySelector('input[type="submit"][value="Pesquisar"], input[type="button"][value="Pesquisar"]') && !document.getElementById('mov1Grau')) {
+      return true;
+    }
+    // Telas de consulta pública do eproc (sem num_processo/hash de detalhe)
+    if (/(?:externo_)?controlador\.php$/i.test(p) && /[?&]acao=(?:processo_consulta_publica|consultaArquivados|consulta_processual_pesquisa)\b/i.test(s) && !/[?&](?:num_processo|id_processo)=/i.test(s) && !document.getElementById('tblEventos')) {
       return true;
     }
     // Jusbrasil BGC / Processos: exclui rotas de busca/listagem antes de checar /processos/<id> ou /lawsuits/<id>
@@ -759,16 +766,25 @@
       const temProcEsc = /\/processos\/[^/?#]+/i.test(p) || !!P.acharProcesso(safeDecode(p));
       if (!temProcEsc) return true;
     }
-    // Telas iniciais de busca / home institucional em portais estaduais/federais/TSE/TRT
-    if (/\/juridico\/sf\/(?:index_(?:nome|numero|comp)|proc_resultado_nome)\.jsp$/i.test(p)
+    // Telas iniciais de busca / home institucional em portais estaduais/federais/TSE/TRT/TST
+    if (/\/juridico\/sf\/(?:index(?:_oab|_nome|_numero|_comp)?|proc_resultado(?:_nome)?)\.jsp$/i.test(p)
       || /\/portal\/busca-resultado\/?$/i.test(p)
       || /\/consultas\/processuais\/(?:1a-instancia|2a-instancia)?\/?$/i.test(p)
+      || /\/sistema-de-automacao-judiciaria\/?$/i.test(p)
       || /\/pesquisaSimplificada\.xhtml$|\/consulta_proces\.cfm$|\/consultar-processo\.html$|\/consultaprocessual2\/views\/inicio\.jsf|\/appg\/pages\/index\.xhtml$|\/portal\/consultas\/nova-consulta-processual\/?$/i.test(p)
       || (/\/controlador\.php$/i.test(p) && /[?&]acao=consulta_processual_pesquisa\b/i.test(s))
+      || (/(?:^|\.)trf1\.jus\.br$/i.test(location.hostname) && /^\/(?:consultapublica)?\/?$/i.test(p) && !P.acharProcesso(safeDecode(location.href)))
+      || (/(?:^|\.)trf5\.jus\.br$/i.test(location.hostname) && /^\/(?:cp|rpvprecatorio)(?:\/|$)/i.test(p) && !P.acharProcesso(safeDecode(location.href)) && !document.querySelector('table.tabela, #tblEventos, .movimentacao'))
       || (/(?:^|\.)trf6\.jus\.br$/i.test(location.hostname) && /\/consultaProcessual\/?$/i.test(p) && !P.acharProcesso(safeDecode(location.href)))
-      || (/(?:^|\.)tjrs\.jus\.br$/i.test(location.hostname) && /\/novo\/busca\/?$/i.test(p) && !ehWrapperIframeTribunal())
-      || (/(?:^|\.)tjpe\.jus\.br$/i.test(location.hostname) && /\/consultaprocessualunificada\/?$/i.test(p) && !P.acharProcesso(safeDecode(location.href)))
-      || (/^consultaunificadapje\.tse\.jus\.br$/i.test(location.hostname) && (!h || h === '#/' || /^#\/public\/inicial/i.test(h)))
+      || (/(?:^|\.)tst\.jus\.br$/i.test(location.hostname) && /\/consultaTstNumUnica\.do$/i.test(p) && !s && !P.acharProcesso(safeDecode(location.href)))
+      || (/(?:^|\.)tjmt\.jus\.br$/i.test(location.hostname) && /^\/(?:consulta)?\/?$/i.test(p) && !tjmtDetalheAtivo && !P.acharProcesso(safeDecode(location.href)))
+      || (/(?:^|\.)jurisconsult\.tjma\.jus\.br$/i.test(location.hostname) && /^\/(?:home|pesquisa|consulta)?\/?$/i.test(p) && !processo && !P.acharProcesso(safeDecode(location.href)))
+      || (/(?:^|\.)tjrj\.jus\.br$/i.test(location.hostname) && /\/consultaprocessual\/?$/i.test(p) && (!h || /^#\/consultapublica\/?$/i.test(h)) && !P.acharProcesso(safeDecode(location.href)) && !processo && !document.querySelector('.movimento, .movimentacao, [ng-repeat*="mov"]'))
+      || (/(?:^|\.)tjpa\.jus\.br$/i.test(location.hostname) && /^#\/consulta(?:-publica)?\/?$/i.test(h) && !P.acharProcesso(safeDecode(location.href)) && !document.querySelector('.movimentacao, .movimento, em.fa-file-pdf-o'))
+      || (/(?:^|\.)tjrs\.jus\.br$/i.test(location.hostname) && /\/(?:novo\/busca|consulta-?processual)\/?$/i.test(p) && !ehWrapperIframeTribunal() && !P.acharProcesso(safeDecode(location.href)) && !document.querySelector('.movimentacao, .card-movimentacao'))
+      || (/(?:^|\.)tjse\.jus\.br$/i.test(location.hostname) && /\/(?:pesquisa|consulta)\b/i.test(p) && !/detalheProcesso/i.test(p) && !P.acharProcesso(safeDecode(location.href)))
+      || (/(?:^|\.)tjpe\.jus\.br$/i.test(location.hostname) && /\/consultaprocessualunificada\/?$/i.test(p) && !/\/processo\//i.test(p + h) && !P.acharProcesso(safeDecode(location.href)))
+      || (/^consultaunificadapje\.tse\.jus\.br$/i.test(location.hostname) && (!h || h === '#/' || /^#\/public\/(?:inicial|resultado)/i.test(h)))
       || (/^balcaojus\.trf2\.jus\.br$/i.test(location.hostname) && (!h || h === '#/' || /^#\/consultar\/?$/i.test(h)))
       || (/^pje\.trt\d{1,2}\.jus\.br$/i.test(location.hostname) && /^\/consultaprocessual\/?$/i.test(p) && !P.acharProcesso(safeDecode(location.href)))
       || (/^(?:www|ww2|portal|site)?\.?(?:trt\d{1,2}|trf\d)\.jus\.br$/i.test(location.hostname) && /^\/(?:portal|internet|portais\/trt\d+|web\/guest\/home|portal\/home\.jsp)?\/?$/i.test(p))) {
@@ -1340,6 +1356,9 @@
   function chaveRotaSpa(u) {
     try {
       const x = new URL(u, location.href);
+      // No PJe-JT (TRTs), /detalhe-processo/<cnj>/1 (1º grau) e /detalhe-processo/<cnj>/2 (2º grau) são instâncias distintas!
+      const mTrtGrau = /^(\/consultaprocessual\/detalhe-processo\/[^/?#]+(?:\/\d+)?)/i.exec(x.pathname);
+      if (mTrtGrau) return x.origin + mTrtGrau[1].toLowerCase();
       // Agrupa sub-abas do mesmo processo (/org/.../processos/<id>/documentos ou /lawsuits/<id>/...)
       const mProc = /^((?:\/[^/?#]+){0,4}\/(?:processos?|lawsuits?)\/[^/?#]+(?:\/[a-z]{2}\/[^/?#]+)?)/i.exec(x.pathname);
       if (mProc) return x.origin + mProc[1].replace(/\/(?:documentos|movimentacoes|anexos|partes|detalhes|resumo)$/i, '').toLowerCase();
@@ -1483,12 +1502,14 @@
       if (!lib) return '';
       // Só clona bytes antes de transferir ao worker do PDF.js quando a URL é efêmera (blob:/assinada GCS/S3) ou PDF pequeno (<= 4 MB)
       const uMetaPdf = (metaDoc && (metaDoc.pdfUrl || metaDoc.url)) || '';
-      const precisaCloneOcr = /^blob:/i.test(uMetaPdf)
+      const ehBlobUrlPdf = /^blob:/i.test(uMetaPdf);
+      const precisaCloneOcr = ehBlobUrlPdf
         || /storage\.googleapis\.com|amazonaws\.com|[?&](?:X-Goog-Signature|X-Amz-Signature)=/i.test(uMetaPdf)
         || (buf && buf.byteLength <= 4 * 1024 * 1024);
+      const limCloneOcr = ehBlobUrlPdf ? MAX_BYTES : (12 * 1024 * 1024);
       const offPdf = acharOffsetPdf(buf, 16384);
       const baseOff = offPdf > 1024 ? offPdf : 0;
-      let bytesOrig = (!silencioso && precisaCloneOcr && buf && buf.byteLength > baseOff && (buf.byteLength - baseOff) <= 12 * 1024 * 1024)
+      let bytesOrig = (!silencioso && precisaCloneOcr && buf && buf.byteLength > baseOff && (buf.byteLength - baseOff) <= limCloneOcr)
         ? new Uint8Array(buf.slice(baseOff))
         : null;
       const bytesPdf = baseOff > 0 ? new Uint8Array(buf.slice(baseOff)) : new Uint8Array(buf.slice(0));
@@ -2125,7 +2146,7 @@
   }
 
   const ESTATICO = /\.(?:css|js|gif|png|jpe?g|svg|ico|woff2?|ttf|map)(?:[?#]|$)|\/webjars\/|\/imagens?(?:\/|$)|\/WebHelp|processando\.html|\/static\/pages\/|snowpiercer\.html/i;
-  const IGNORAR_URL_INSTITUCIONAL = /\/\.within\.website\/|\/anubis\/|\/honeypot\/|\/esaj\/cadastro\.do|\/caixapostal(?:\/|\?|$)|\/acessibilidade(?:\.seam|[/?#]|$)|\/pjeinformacoes\/|\/AtendimentoPJe|\/videos-tutoriais\/|\/pje\/wiki\/|\/connect\/authorize|[?&]acao=(?:principal|pagina_visualizar)\b|\/juridico\/sf\/(?:index(?:_oab|_nome|_numero)?|emitir_certidao)\.jsp|\/sitemap(?:[/?#]|$)|\/midias-sociais\/|\/poder-judiciario\/|\/webmail|\/intranet(?:\/|$)|\/noticias\/|\/carta-servicos|\/atendimento-ao-publico|\/c\/portal\/login|\/gesen\/|\/portalpec|\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|\/(?:resolucao(?:[/?#]|[-_]?(?:\d|cnj))|rescnj|cnj_?65|manual(?:[/?#]|[-_](?:pje|esaj|eproc|projudi|usuario|sistema|consulta|instalacao))|tutorial(?:[/?#]|[-_])|cartilha(?:[/?#]|[-_])|regimento(?:[/?#]|[-_]interno)|ajuda(?:[/?#.]|$)|webhelp|wikipje)|(?:termo[s]?[-_]de[-_]uso|termo_uso|politica[-_]de[-_]privacidade|politica_privacidade)|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|\/(?:SessaoVirtualPublica|PendenciaPublica|ConsultaPublicacao|ConsultaJurisprudencia|ListaJuizados|RelatorioInterrupcoes|ConsultaPublicaGuia|CertidaoNegativaPositivaPublica|CertidaoSegundoGrau(?:NegativaPositivaPublica(?:PJ)?)?|CertidaoGuia|CertidaoPublica|ProcessoParte)(?:[?#]|$)|\/projudi\/Audiencia(?:[?#]|$)|[?&]TipoConsultaProcesso=|paginaInicialNavegacaoArquivos\.html|MovimentacaoTipoMovimentacaoTipoClasse|servicosonline|safesign|\/certisign|java\.com|acbr\.org|pjeoffice|\/shodo(?:[/?#]|$)|\/assinador(?:[/?#]|$)|guiadeinstalacao/i;
+  const IGNORAR_URL_INSTITUCIONAL = /\/\.within\.website\/|\/anubis\/|\/honeypot\/|\/esaj\/cadastro\.do|\/caixapostal(?:\/|\?|$)|\/acessibilidade(?:\.seam|[/?#]|$)|\/pjeinformacoes\/|\/AtendimentoPJe|\/videos-tutoriais\/|pje\.jus\.br\/wiki\/|\/pje\/wiki\/|\/projudi\/interno\.jsp|[?&]actionType=iniciar\b|\/comunicacao-social\/|\/trf3r\/index\.php|\/connect\/authorize|[?&]acao=(?:principal|pagina_visualizar)\b|\/juridico\/sf\/(?:index(?:_oab|_nome|_numero)?|emitir_certidao)\.jsp|\/sitemap(?:[/?#]|$)|\/midias-sociais\/|\/poder-judiciario\/|\/webmail|\/intranet(?:\/|$)|\/noticias\/|\/carta-servicos|\/atendimento-ao-publico|\/c\/portal\/login|\/gesen\/|\/portalpec|\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|\/(?:resolucao(?:[/?#]|[-_]?(?:\d|cnj))|rescnj|cnj_?65|manual(?:[/?#]|[-_](?:pje|esaj|eproc|projudi|usuario|sistema|consulta|instalacao))|tutorial(?:[/?#]|[-_])|cartilha(?:[/?#]|[-_])|regimento(?:[/?#]|[-_]interno)|ajuda(?:[/?#.]|$)|webhelp|wikipje)|(?:termo[s]?[-_]de[-_]uso|termo_uso|politica[-_]de[-_]privacidade|politica_privacidade)|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|\/(?:SessaoVirtualPublica|PendenciaPublica|ConsultaPublicacao|ConsultaJurisprudencia|ListaJuizados|RelatorioInterrupcoes|ConsultaPublicaGuia|CertidaoNegativaPositivaPublica|CertidaoSegundoGrau(?:NegativaPositivaPublica(?:PJ)?)?|CertidaoGuia|CertidaoPublica|ProcessoParte)(?:[?#]|$)|\/projudi\/Audiencia(?:[?#]|$)|[?&]TipoConsultaProcesso=|paginaInicialNavegacaoArquivos\.html|MovimentacaoTipoMovimentacaoTipoClasse|servicosonline|safesign|\/certisign|java\.com|acbr\.org|pjeoffice|\/shodo(?:[/?#]|$)|\/assinador(?:[/?#]|$)|guiadeinstalacao/i;
 
   async function baixar(url, diagErro) {
     if (sessaoAbort.signal.aborted) return null;
@@ -2330,7 +2351,9 @@
     if (sid !== sessaoId) return '';
 
     if (resAdapter && resAdapter.urls) {
-      resAdapter.urls.forEach((u) => aninhados.add(u));
+      resAdapter.urls.forEach((u) => {
+        if (u && !ESTATICO.test(u) && !IGNORAR_URL_INSTITUCIONAL.test(u)) aninhados.add(u);
+      });
     }
 
     doc.querySelectorAll(SELETOR_ANINHADO).forEach((el) => {
@@ -2477,16 +2500,16 @@
     return partes.join(' ');
   }
 
-  function coletarMovimentacoes() {
+  function coletarMovimentacoes(forcar) {
     if (!adapterAtivo || adapterAtivo.id === 'generico') adapterAtivo = A.detectarAdapter(location, document);
     const docs = documentosAcessiveis();
-    if (typeof A.prepararPaginas === 'function') A.prepararPaginas(adapterAtivo, docs);
+    if (typeof A.prepararPaginas === 'function') A.prepararPaginas(adapterAtivo, docs, !!forcar);
     const selMov = A.obterSeletorMov(adapterAtivo);
     const selLink = adapterAtivo.seletoresLinkMov || 'a[href], button[onclick], a[onclick]';
     const vistos = new Map();
 
     const registrarMovItem = (el, txtBruto, dataHint) => {
-      if (vistos.size >= 10000 || (el && ehNosso(el))) return false;
+      if (vistos.size >= 10000 || (el && (ehNosso(el) || (el.closest && el.closest(SELETOR_CHROME_SITE))))) return false;
       const txt = compactar(txtBruto).slice(0, 4000);
       if (txt.length <= 8) return false;
       const jaTem = vistos.get(txt);
@@ -2559,8 +2582,6 @@
     if (!adapterAtivo || adapterAtivo.id === 'generico') adapterAtivo = A.detectarAdapter(location, document);
     const selAnexos = A.obterSeletorAnexos(adapterAtivo);
     const mapa = new Map();
-
-    const SELETOR_CHROME_SITE = 'header, nav, footer, aside, [role="banner"], [role="navigation"], [role="contentinfo"], .navbar, .nav-menu, .mega-menu, .menu-wrapper, .menu-principal, [class*="mega-menu"], [class*="menu-mobile"], [class*="offcanvas"], .rodape, #header, #footer, #nav, #menu, .breadcrumb';
 
     documentosAcessiveis().forEach((docItem) => {
       const locItem = (docItem.defaultView && docItem.defaultView.location) || location;
@@ -2919,7 +2940,7 @@
       }
     }
     if (textoTela.length > 20) entregar(textoTela, 'tela', { rotulo: 'Capa / Tela do processo' });
-    coletarMovimentacoes();
+    coletarMovimentacoes(!!forcar);
     lerAnexosDaPagina(forcar ? Infinity : (opts.autoAnexos && !EH_TRABALHISTA ? MAX_AUTO : 0), !!forcar);
     if (forcar) {
       // Reprocessa URLs assinadas (GCS/S3) ainda válidas extraídas de payloads JSON/GraphQL capturados na sessão
@@ -3442,9 +3463,30 @@
           }
           extrairMovsJsonApi(d.texto, 'Movimentação TJMA');
         }
+        // PJe-JT / TRTs REST API (/pje-consulta-api/api/processos/{id}): extrai movimentações (itensProcesso) e polo passivo
+        const mPjeJt = /\/pje-consulta-api\/api\/processos\/[^/?#]+/i.test(d.url || '');
+        if (mPjeJt && IS_TOP && typeof d.texto === 'string' && /^\s*[\[{]/.test(d.texto)) {
+          const cnjJt = P.acharProcesso(d.texto.slice(0, 8000));
+          if (cnjJt && cnjJt !== processo) {
+            if (processo) resetar();
+            processo = cnjJt;
+            agendarUI();
+          }
+          extrairMovsJsonApi(d.texto, 'Movimentação PJe-JT');
+          try {
+            const objJt = JSON.parse(d.texto);
+            const passivoArr = Array.isArray(objJt && objJt.poloPassivo) ? objJt.poloPassivo : [];
+            const nomesReclamados = [];
+            for (const pIt of passivoArr) {
+              const nm = pIt && (pIt.nome || pIt.nomeParte);
+              if (typeof nm === 'string' && nm.trim().length >= 3) nomesReclamados.push('Reclamado: ' + nm.trim());
+            }
+            if (nomesReclamados.length) entregar(nomesReclamados.join('\n'), 'net', { url: d.url, rotulo: 'Capa PJe-JT (Partes)' });
+          } catch (e) {}
+        }
         if (/json/i.test(d.ct || '') || /^\s*[\[{]/.test(d.texto || '')) {
-          // Verifica se o JSON traz PDF em base64 (ex.: TJRJ Angular / PJe) ou HTML embutido
-          const mB64Pdf = /"(?:arquivo|conteudo|pdf|bytes|documento|base64)"\s*:\s*"(JVBERi0[A-Za-z0-9+/=]{100,})"/i.exec(d.texto || '');
+          // Verifica se o JSON traz PDF em base64 (ex.: TJRJ Angular / PJe / PJe-JT) ou HTML embutido
+          const mB64Pdf = /"(?:arquivo|conteudo|conteudoBase64|arquivoBase64|pdf|bytes|binario|documento|base64)"\s*:\s*"(JVBERi0[A-Za-z0-9+/=]{100,})"/i.exec(d.texto || '');
           if (mB64Pdf) {
             try {
               if (document.__izanagiTjmtDocAtual) document.__izanagiTjmtDocAtual.pdfRecebido = true;
@@ -3493,7 +3535,7 @@
               for (const uS of urlsPdfJson) {
                 if (urlsPdfJsonSessao.size < 300) urlsPdfJsonSessao.add(uS);
               }
-              if ((opts.autoAnexos || jbDocCtx || docAtivoCtx) && !EH_TRABALHISTA) {
+              if ((opts.autoAnexos || jbDocCtx || docAtivoCtx || forcarLeituraLista) && (!EH_TRABALHISTA || forcarLeituraLista)) {
                 if (urlsPdfJson.length && jbDocCtx && (ehSoSignedUrl || urlsPdfJson.length === 1)) jbDocCtx.urlRecebida = true;
                 const gqlAttId = typeof d.gqlAttachmentId === 'string' ? d.gqlAttachmentId : '';
                 const catPorId = (gqlAttId && urlsPdfJson.length === 1 && catalogoJbIds.get(gqlAttId)) || null;
@@ -3572,7 +3614,7 @@
           // Ignora HTML do shell/visualizador da Pasta Digital e-SAJ (evita poluir textosLidos/Velvet com "Capa / Tela: 2152 chars" ao clicar em movimentações)
           if (/\/pastadigital\/(?:abrirDocumentoEdt|abrirPastaDigital)\.do|\/abrirDocumentoVinculadoMovimentacao\.do/i.test(d.url || '')) return;
           const docNet = new DOMParser().parseFromString(d.texto, 'text/html');
-          if (/(?:ajaxUtils\.do|MovimentacaoArquivo\?[^#]*AJAX=ajax)/i.test(d.url || '') && opts.autoAnexos) {
+          if (/(?:ajaxUtils\.do|MovimentacaoArquivo\?[^#]*AJAX=ajax)/i.test(d.url || '') && (opts.autoAnexos || forcarLeituraLista)) {
             const movCtx = document.__izanagiProjudiMovAtual || null;
             docNet.querySelectorAll('a[href], a[onclick]').forEach((elA) => {
               const rawH = (elA.getAttribute('href') || '').trim();
@@ -3727,7 +3769,7 @@
     novosNos.clear();
     if (nos.length > 200) { varrer(false); return; }
     nos.forEach((n) => {
-      if (!n.isConnected) return;
+      if (!n.isConnected || (n.closest && n.closest(SELETOR_CHROME_SITE))) return;
       const t = textoDe(n);
       if (t.length > 10) entregar(t, 'tela', { rotulo: 'Capa / Tela do processo' });
     });
@@ -4559,6 +4601,11 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.8.2', [
+        'Tribunais & TRTs / PJe-JT (Bloco 3): suporte completo à API REST do PJe-JT (/pje-consulta-api/api/processos/ com itensProcesso, poloPassivo, chaves conteudoBase64/arquivoBase64/binario e IDs REST /documentos/{id}), suporte sob demanda ("Revarrer + ler anexos") em todos os 24 TRTs e TST, distinção de 1º/2º grau na rota SPA (/detalhe-processo/{cnj}/1 vs /2) e preservação de bytes de PDFs blob: > 12 MB para OCR.',
+        'Correções em adapters de tribunais (adapters.js & content.js): SELETOR_CHROME_SITE aplicado também em coletarMovimentacoes() e processarNovos(), fim da injeção de seletores genéricos (a[href*="detalhe"] / a[title*="Visualizar"]) em adapters dedicados, e-SAJ TJMS (/cpopg5/ e /cposg5/), PJe (consultapublicapje, .bi-filetype-pdf, sem fallback .seam em PJe 2.x/Angular, redirecionamento relativo documentoSemLoginHTML.seam), eproc (extrairUrlDeOnclick + &doc= + acessar_documento_publico), Projudi (PaginaAtual=6 restrito ao TJGO e remoção de window.open genérico), TJRJ/TJPA sem seletores bare li/.card + www4.tjrj, TJMT/TRT2 restritos a consulta e TJPE com suporte a hash #/processo/.',
+        'Auditoria dos 75 portais: 15 telas de busca adicionadas em ehPaginaDeLista() (e-SAJ open.do, eproc consulta pública, SEEU actionType=iniciar, TRF1/TRF5/TST, TJMT/TJMA/TJRJ/TJPA/TJRS/TJSE, TJMG index/proc_resultado, TSE resultado, TJRN legado), novos bloqueios institucionais e 9 URLs diretas atualizadas em TRIBUNAIS_CNJ (TJAP, TJMG, TJPA, TJRS, TJSC, TRF1, TRF2, CNJ 2.00 e deep link /detalhe-processo/{cnj}/1 nos TRTs).'
+      ]],
       ['4.8.1', [
         'Revisão profunda de filtros (Bloco 2 — parser.js): bloqueados falsos positivos em Nascimento (sobrenome "Maria do Nascimento - DD/MM/AAAA"), Telefone (PIS/NIT/CTPS/Contrato tipo "12-987654321" e telefones de TRF/TRT/MP/OAB), CPF (assinaturas digitais de juízes/promotores/advogados e parciais placeholder "123.***.***-**"), CNPJ institucional, RG ("Tema 123 - RG", datas AA e CEP pós-quebra), E-mail (.adv.br, nao-responda@, juridico@, rh@, contato@), Endereços ("r. entendimento/defesa/contestação", "al. I/II", narrativas e cabeçalhos de fórum/TRT/OAB) e BO/IP/Réus (CEPs, datas ISO, "TC" de Tribunal de Contas, empresas LTDA/S.A. e "Envolvido").',
         'Fim dos falsos negativos (parser.js): suporte ampliado a CPF/CNPJ ("sob nº", CPF/ME/RFB, C.N.P.J., CGC, espaços antes do hífen), RG ("Registro Geral", IIRGD/PCMG/SSPDS, prefixo MG 1 letra, 5 dígitos com órgão), Telefone (espaços nos parênteses, "+55", rótulos estendidos), E-mail com TLD maiúsculo, Nascimento por extenso ("15 de março de 1985"), ISO (YYYY-MM-DD), "D/N:" e naturalidade+data, Filiação (espaço simples após "Nome da Mãe/genitora", quebra em 2 linhas em CAIXA ALTA, sobrenomes compostos "de Souza e Silva", "(falecido)", iniciais "S."), Endereços (Servidão, Largo, Lote, Estr., Qd., Cond., Trav., Brasília SQS/SQN/SHIS/QNM) e BO/IP (RO, BOU, RAI, IP alfanumérico "E-1234/2024").',

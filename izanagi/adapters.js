@@ -62,7 +62,7 @@
   const HOST_PERMITIDO_ADAPTER = /(?:^|\.)(?:jus\.br|jusbrasil\.com\.br|jusbrasilsolucoes\.com\.br|juspro\.com\.br|juspro\.net\.br|juspro\.app|juspro\.io|juspro\.com|escavador\.com|storage\.googleapis\.com|s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com)$/i;
 
   // Ignora PDFs e links institucionais de rodapé/menu/suporte (resoluções, manuais, tutoriais, regimentos, WordPress/CMS institucional, menus Projudi, honeypots anti-bot, Java, Certisign, SafeSign, recibos que exigem login, etc.)
-  const IGNORAR_LINK = /\/\.within\.website\/|\/anubis\/|\/honeypot\/|\/esaj\/cadastro\.do|\/caixapostal(?:\/|\?|$)|\/acessibilidade(?:\.seam|[/?#]|$)|\/pjeinformacoes\/|\/AtendimentoPJe|\/videos-tutoriais\/|\/pje\/wiki\/|\/connect\/authorize|[?&]acao=(?:principal|pagina_visualizar)\b|\/juridico\/sf\/(?:index(?:_oab|_nome|_numero)?|emitir_certidao)\.jsp|\/sitemap(?:[/?#]|$)|\/midias-sociais\/|\/poder-judiciario\/|\/webmail|\/intranet(?:\/|$)|\/noticias\/|\/carta-servicos|\/atendimento-ao-publico|\/c\/portal\/login|\/gesen\/|\/portalpec|\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|\/(?:resolucao(?:[/?#]|[-_]?(?:\d|cnj))|rescnj|cnj_?65|manual(?:[/?#]|[-_](?:pje|esaj|eproc|projudi|usuario|sistema|consulta|instalacao))|tutorial(?:[/?#]|[-_])|cartilha(?:[/?#]|[-_])|regimento(?:[/?#]|[-_]interno)|ajuda(?:[/?#.]|$)|webhelp|wikipje)|(?:termo[s]?[-_]de[-_]uso|termo_uso|politica[-_]de[-_]privacidade|politica_privacidade)|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|\/(?:SessaoVirtualPublica|PendenciaPublica|ConsultaPublicacao|ConsultaJurisprudencia|ListaJuizados|RelatorioInterrupcoes|ConsultaPublicaGuia|CertidaoNegativaPositivaPublica|CertidaoSegundoGrau(?:NegativaPositivaPublica(?:PJ)?)?|CertidaoGuia|CertidaoPublica|ProcessoParte)(?:[?#]|$)|\/projudi\/Audiencia(?:[?#]|$)|[?&]TipoConsultaProcesso=|paginaInicialNavegacaoArquivos\.html|MovimentacaoTipoMovimentacaoTipoClasse|servicosonline|safesign|\/certisign|java\.com|acbr\.org|pjeoffice|\/shodo(?:[/?#]|$)|\/assinador(?:[/?#]|$)|guiadeinstalacao|\/dejt\/?(?:$|[?#])|reportCertidaoPDF\.seam|reportReciboPDF\.seam|\/login\.seam/i;
+  const IGNORAR_LINK = /\/\.within\.website\/|\/anubis\/|\/honeypot\/|\/esaj\/cadastro\.do|\/caixapostal(?:\/|\?|$)|\/acessibilidade(?:\.seam|[/?#]|$)|\/pjeinformacoes\/|\/AtendimentoPJe|\/videos-tutoriais\/|pje\.jus\.br\/wiki\/|\/pje\/wiki\/|\/projudi\/interno\.jsp|[?&]actionType=iniciar\b|\/comunicacao-social\/|\/trf3r\/index\.php|\/connect\/authorize|[?&]acao=(?:principal|pagina_visualizar)\b|\/juridico\/sf\/(?:index(?:_oab|_nome|_numero)?|emitir_certidao)\.jsp|\/sitemap(?:[/?#]|$)|\/midias-sociais\/|\/poder-judiciario\/|\/webmail|\/intranet(?:\/|$)|\/noticias\/|\/carta-servicos|\/atendimento-ao-publico|\/c\/portal\/login|\/gesen\/|\/portalpec|\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|\/(?:resolucao(?:[/?#]|[-_]?(?:\d|cnj))|rescnj|cnj_?65|manual(?:[/?#]|[-_](?:pje|esaj|eproc|projudi|usuario|sistema|consulta|instalacao))|tutorial(?:[/?#]|[-_])|cartilha(?:[/?#]|[-_])|regimento(?:[/?#]|[-_]interno)|ajuda(?:[/?#.]|$)|webhelp|wikipje)|(?:termo[s]?[-_]de[-_]uso|termo_uso|politica[-_]de[-_]privacidade|politica_privacidade)|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|\/(?:SessaoVirtualPublica|PendenciaPublica|ConsultaPublicacao|ConsultaJurisprudencia|ListaJuizados|RelatorioInterrupcoes|ConsultaPublicaGuia|CertidaoNegativaPositivaPublica|CertidaoSegundoGrau(?:NegativaPositivaPublica(?:PJ)?)?|CertidaoGuia|CertidaoPublica|ProcessoParte)(?:[?#]|$)|\/projudi\/Audiencia(?:[?#]|$)|[?&]TipoConsultaProcesso=|paginaInicialNavegacaoArquivos\.html|MovimentacaoTipoMovimentacaoTipoClasse|servicosonline|safesign|\/certisign|java\.com|acbr\.org|pjeoffice|\/shodo(?:[/?#]|$)|\/assinador(?:[/?#]|$)|guiadeinstalacao|\/dejt\/?(?:$|[?#])|reportCertidaoPDF\.seam|reportReciboPDF\.seam|\/login\.seam/i;
 
   function limparParametros(s) {
     return (s || '')
@@ -81,6 +81,12 @@
     const fonte = (u || '') + ' ' + (onclick || '');
     const m = /(?:cdDocumento|idDocumento|idDoc|documentoId|idProcessoDoc|idArquivo|Id_MovimentacaoArquivo|idMovimentacaoArquivo|codigos_documentos|id_documento|seq_documento|num_documento|idBinario|idPeca|pecaId|arquivoId)\s*[=:]\s*['"]?([\w-]+)['"]?/i.exec(fonte);
     if (m) return m[1];
+    // eproc: ?acao=acessar_documento...&doc=<hash/id>
+    const mEprocDoc = /[?&]doc=([\w-]{4,})/i.exec(u || '');
+    if (mEprocDoc) return 'eproc_' + mEprocDoc[1];
+    // PJe-JT / PJe 2.x REST API: /documentos/<id>
+    const mRestDoc = /\/documentos\/(\d{4,}|[\w-]{6,})(?:[/?#]|$)/i.exec(u || '');
+    if (mRestDoc) return 'rest_' + mRestDoc[1];
     // TJMG SISCOM/RUPE (proc_peca_movimentacao.jsp?id=...&hash=...)
     const mTjmg = /proc_(?:peca|despacho|sentenca|decisao|inteiro_teor)[^?]*\?[^#]*\bid=([\w-]+)/i.exec(u || '');
     if (mTjmg) return 'tjmg_' + mTjmg[1];
@@ -105,7 +111,7 @@
     id: 'esaj',
     nome: 'e-SAJ',
     detectar(loc, doc) {
-      return /\/(?:cpopg|cposg|cposgcr|pastadigital)\//i.test(loc.pathname)
+      return /\/(?:cpopg5?|cposg5?|cposgcr|pastadigital)\//i.test(loc.pathname)
         || /\besaj\b/i.test(loc.hostname)
         || !!(doc && doc.querySelector('#tabelaUltimasMovimentacoes, #tabelaTodasMovimentacoes, a.linkMovVincProc'));
     },
@@ -402,9 +408,10 @@
   const AdapterPJe = {
     id: 'pje',
     nome: 'PJe (1.x / 2.x)',
+    coletarMovsDom: coletarMovsBlocosData,
     detectar(loc, doc) {
       if (/projudi/i.test(loc.hostname + loc.pathname)) return false;
-      return /(?:^|[.-])pje(?:1g|2g|pg|consulta|tr|jf)?/i.test(loc.hostname)
+      return /(?:^|[.-])pje(?:1g|2g|pg|consulta|tr|jf)?|consultapublicapje/i.test(loc.hostname)
         || /consultaunificadapje\.tse\.jus\.br$/i.test(loc.hostname)
         || /\bpje\b/i.test(loc.pathname)
         || /Processo\/ConsultaProcesso|listView\.seam|detalheProcessoVisualizacao|Detalhe\/listAutosDigitais/i.test(loc.pathname)
@@ -427,14 +434,14 @@
       }
       return false;
     },
-    prepararPagina(doc) {
+    prepararPagina(doc, forcar) {
       if (!doc) return;
       try {
         // No PJe 1.x (JSF/RichFaces/Seam — TJMG, TJBA, TJDFT, etc.), NÃO dispara cliques automáticos de paginação/expansão
         // pois A4J/RichFaces re-renderiza a tabela, abre popups tardios e recarrega o processo em loop!
         if (this.ehPje1Seam(doc) || this.ehTelaBuscaPje(doc)) return;
         const hostAtual = (doc.defaultView && doc.defaultView.location && doc.defaultView.location.hostname) || location.hostname || '';
-        if (/\.(?:trt\d{1,2}|tst)\.jus\.br$/i.test(hostAtual)) return; // Justiça do Trabalho (TRT/TST): leitura de anexos manual
+        if (!forcar && /(?:^|\.)(?:trt\d{1,2}|trtsp|tst)\.jus\.br$/i.test(hostAtual)) return; // Justiça do Trabalho (TRT/TST): só sob demanda ("Revarrer + ler anexos")
 
         const win = doc.defaultView || window;
         const gen = doc.__izanagiGen || 0;
@@ -512,7 +519,7 @@
         // Clicar em links JSF/A4J dispara openPopUp() tardios e re-renderiza a página em loop!
         if (this.ehPje1Seam(doc) || this.ehTelaBuscaPje(doc)) return;
         const hostAtual = (doc.defaultView && doc.defaultView.location && doc.defaultView.location.hostname) || location.hostname || '';
-        if (/\.(?:trt\d{1,2}|tst)\.jus\.br$/i.test(hostAtual)) return; // Justiça do Trabalho (TRT/TST): leitura de anexos manual
+        if (!forcar && /(?:^|\.)(?:trt\d{1,2}|trtsp|tst)\.jus\.br$/i.test(hostAtual)) return; // Justiça do Trabalho (TRT/TST): só sob demanda ("Revarrer + ler anexos")
 
         const win = doc.defaultView || window;
         if (doc.__izanagiPjeLendoDocs) return;
@@ -566,7 +573,7 @@
             if (doc.__izanagiPjeClicados.has(chaveBotao(el, t))) return false;
 
             const dentroTimeline = !!el.closest('.pje-timeline-item, .pjec-timeline-item, .timeline-item, .tl-item, .anexos, table tbody tr, [class*="timeline" i], [class*="moviment" i], [id*="divTimeLine"]');
-            const temBiDoc = !!el.querySelector('.bi-file-earmark-text, .bi-file-pdf, .fa-file-pdf-o, [class*="file-pdf" i]');
+            const temBiDoc = !!el.querySelector('.bi-file-earmark-text, .bi-file-pdf, .bi-filetype-pdf, .fa-file-pdf-o, [class*="file-pdf" i], [class*="filetype-pdf" i]');
             const txtIcone = compactar(Array.from(el.querySelectorAll('mat-icon')).map((m) => m.textContent).join(' '));
             const ehIconePdfMat = /^(?:picture_as_pdf|description|article|visibility|file_download|download|attach_file|find_in_page)$/i.test(txtIcone);
             const padraoDataDocPje = /^\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}(?::\d{2})?\s*-\s*.+/.test(t);
@@ -584,7 +591,7 @@
             if (candidatos.some((outro) => outro !== el && outro.contains(el))) continue;
             const tr = el.closest('tr, li, .timeline-item, .pje-timeline-item');
             if (tr && el.tagName === 'A') {
-              const btnIrmao = tr.querySelector('button .bi-file-earmark-text, button .bi-file-pdf');
+              const btnIrmao = tr.querySelector('button .bi-file-earmark-text, button .bi-file-pdf, button .bi-filetype-pdf');
               if (btnIrmao) {
                 el.__izanagiPjeDocLido = true;
                 continue;
@@ -721,11 +728,13 @@
     extrairUrlDeOnclick(onclick, loc) {
       if (!onclick) return null;
       if (/reportCertidaoPDF\.seam|reportReciboPDF\.seam|popUpComprovante/i.test(onclick)) return null;
-      const mUrl = onclick.match(/['"]((?:https?:\/\/[^'"]+|\/[^'"]+|(?:documentoSemLogin(?:HTML)?|download)\.seam\?[^'"]+)(?:\.seam|\.do|\.jsp|\.jsf|documento|download|Binario|pdf|visualizar|exibir)?[^'"]*)['"]/i);
+      const mUrl = onclick.match(/['"]((?:https?:\/\/[^'"]+|\/[^'"]+|(?:documentoSemLogin(?:HTML)?|download)\.seam\?[^'"]+)[^'"]*(?:\.seam|\.do|\.jsp|\.jsf|documento|download|Binario|pdf|visualizar|exibir)[^'"]*)['"]/i);
       if (mUrl) {
         if (/reportCertidaoPDF\.seam|reportReciboPDF\.seam|\/login\.seam/i.test(mUrl[1])) return null;
         try { return new URL(mUrl[1].replace(/&amp;/g, '&'), loc.href).href; } catch (e) {}
       }
+      // Fallback .seam apenas em PJe 1.x (nunca em PJe 2.x/Angular /consultaprocessual/ ou /detalhe-processo/)
+      if (/\/(?:consultaprocessual|detalhe-processo|pje-consulta-api)\b/i.test((loc && loc.pathname) || '')) return null;
       const mFuncDoc = /(?:exibirDocumento|visualizarDocumento|abrirDocumento|verDocumento|downloadDocumento)\s*\(\s*['"]?(\d{4,15})['"]?/i.exec(onclick);
       const mDoc = mFuncDoc || /(?:idProcessoDoc|idDocumento|idDoc|documentoId)['"]?\s*[:=]\s*['"]?(\d{4,15})['"]?/i.exec(onclick);
       if (mDoc) {
@@ -764,7 +773,7 @@
       doc.querySelectorAll(seletoresBin).forEach((el) => {
         adicionarPje(el.getAttribute('src') || el.getAttribute('data'));
       });
-      const reBin = /['"]((?:https?:\/\/[^'"\s]+|\/[^'"\s]*)(?:Binario|download\.seam|documentoSemLoginHTML|documentoSemLogin|gerarPDF|obterHtml|obterBinario|downloadDocumento|visualizarDocumento|exibirDocumento|consultaDocumento)[^'"\s]*)['"]/gi;
+      const reBin = /['"]((?:https?:\/\/[^'"\s]+|\/[^'"\s]*|)(?:Binario|download\.seam|documentoSemLoginHTML\.seam\?|documentoSemLogin\.seam\?|documentoSemLoginHTML|documentoSemLogin|gerarPDF|obterHtml|obterBinario|downloadDocumento|visualizarDocumento|exibirDocumento|consultaDocumento)[^'"\s]*)['"]/gi;
       let m;
       while ((m = reBin.exec(html))) {
         adicionarPje(m[1]);
@@ -818,6 +827,7 @@
     seletoresAnexos: [
       'a.infraLinkDocumento',
       'a[href*="acao=acessar_documento"]',
+      'a[href*="acao=acessar_documento_publico"]',
       'a[href*="acao=documento_"]',
       'a[href*="acao=minuta_imprimir"]',
       'a[data-url*="acessar_documento"]',
@@ -834,6 +844,15 @@
       return null;
     },
 
+    extrairUrlDeOnclick(onclick, loc) {
+      if (!onclick) return null;
+      const mUrl = onclick.match(/['"]((?:https?:\/\/[^'"]+|[^'"]*(?:externo_)?controlador\.php\?[^'"]*(?:acessar_documento|documento_|minuta_imprimir)[^'"]*))['"]/i);
+      if (mUrl) {
+        try { return new URL(mUrl[1].replace(/&amp;/g, '&'), loc.href).href; } catch (e) {}
+      }
+      return null;
+    },
+
     async resolverHtmlIntermediario({ doc, html, urlOriginal, urlFinal, registrarMetaDoc, obterMetaDoc }) {
       const urls = [];
       doc.querySelectorAll('iframe#ifrVisualizacao, iframe[src*="acessar_documento"], embed[src], object[data]').forEach((el) => {
@@ -842,7 +861,7 @@
           try { urls.push(new URL(u, urlFinal).href); } catch (e) {}
         }
       });
-      const reImp = /['"]([^'"]*controlador\.php\?acao=acessar_documento_implementacao[^'"]*)['"]/gi;
+      const reImp = /['"]([^'"]*(?:externo_)?controlador\.php\?acao=acessar_documento_(?:implementacao|publico)[^'"]*)['"]/gi;
       let m;
       while ((m = reImp.exec(html))) {
         try { urls.push(new URL(m[1].replace(/&amp;/g, '&'), urlFinal).href); } catch (e) {}
@@ -1131,7 +1150,6 @@
       'a[onclick*="openFile" i]',
       'a[onclick*="visualizar" i]',
       'a[onclick*="abrir" i]',
-      'a[onclick*="window.open"]',
       'button[onclick*="Arquivo" i]',
       'input[onclick*="Arquivo" i]'
     ],
@@ -1158,7 +1176,7 @@
         try { return new URL(mUrl[1], loc.href).href; } catch (e) {}
       }
       const mId = /(?:abrirArquivo|visualizarArquivo|downloadArquivo|verArquivo|abrirDocumento)\s*\(\s*['"]?(\d{4,15})['"]?/i.exec(onclick);
-      if (mId) {
+      if (mId && (/tjgo\.jus\.br$/i.test((loc && loc.hostname) || '') || /BuscaProcesso/i.test((loc && loc.pathname) || ''))) {
         return `${loc.origin}${loc.pathname}?PaginaAtual=6&Id_MovimentacaoArquivo=${mId[1]}`;
       }
       return null;
@@ -1903,7 +1921,8 @@
     nome: 'TJRJ (Consulta Processual)',
     detectar(loc, doc) {
       return /\.tjrj\.jus\.br$/i.test(loc.hostname) && (
-        /consultaprocessual/i.test(loc.pathname)
+        /consultaprocessual|consultaProcessoWebV2/i.test(loc.pathname)
+        || /^www4\.tjrj\.jus\.br$/i.test(loc.hostname)
         || !!(doc && Array.from(doc.querySelectorAll('a[role="button"], a[href="javascript:void(0)"]')).some((a) => /visualizar\s+ato\s+assinado/i.test(textoDe(a))))
       );
     },
@@ -2125,8 +2144,8 @@
       '[ng-repeat*="andamento"]',
       '.linha-movimento',
       '.panel-body tr',
-      '.card',
-      'li'
+      '.card-movimentacao',
+      'li.list-group-item'
     ],
     seletoresLinkMov: 'a[role="button"], a[href], a[onclick], button[onclick], [title*="Visualizar"]',
     seletoresAnexos: [
@@ -2312,8 +2331,8 @@
       '.cdk-row',
       '[class*="moviment"]',
       '[class*="andamento"]',
-      '.card',
-      'li'
+      '.card-movimentacao',
+      'li.list-group-item'
     ],
     seletoresLinkMov: 'a[href], button[onclick], a[onclick], button, [role="button"], [data-url], a:has(.fa-file-pdf-o), a:has([class*="file-pdf"])',
     seletoresAnexos: [
@@ -2355,7 +2374,8 @@
     id: 'tjmt',
     nome: 'TJMT (Consulta Processual)',
     detectar(loc) {
-      return /consultaprocessual\.tjmt\.jus\.br$/i.test(loc.hostname) || (/\.tjmt\.jus\.br$/i.test(loc.hostname) && !/(?:^|[./-])(?:pje|projudi|eproc|seeu)/i.test(loc.hostname + loc.pathname));
+      return /(?:^|\.)consultaprocessual\.tjmt\.jus\.br$/i.test(loc.hostname)
+        || (/\.tjmt\.jus\.br$/i.test(loc.hostname) && /\/consulta/i.test(loc.pathname) && !/(?:^|[./-])(?:pje|projudi|eproc|seeu)/i.test(loc.hostname + loc.pathname));
     },
     lerAnexosInterativos(doc, forcar) {
       if (!doc) return;
@@ -2375,7 +2395,7 @@
           return el.offsetParent !== null;
         };
         if (forcar) {
-          doc.querySelectorAll('button, a, [role="button"]').forEach((el) => {
+          doc.querySelectorAll('button, a, [role="button"], i.bi-filetype-pdf, i.bi-file-earmark-pdf, [class*="filetype-pdf"], [class*="file-earmark-pdf"], i.fa-file-pdf-o, em.fa-file-pdf-o').forEach((el) => {
             if (el.__izanagiTjmtDocLido && !el.querySelector('.izanagi-doc-tag') && !(el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains('izanagi-doc-tag'))) {
               el.__izanagiTjmtDocLido = false;
             }
@@ -2572,8 +2592,10 @@
     id: 'trt2',
     nome: 'TRT-2 (Consulta Legada)',
     detectar(loc) {
-      return /(?:^|\.)(?:trt2|trtsp)\.jus\.br$/i.test(loc.hostname)
-        && !/(?:^|[./-])pje/i.test(loc.hostname + loc.pathname);
+      if (!/(?:^|\.)(?:trt2|trtsp)\.jus\.br$/i.test(loc.hostname)) return false;
+      if (/(?:^|[./-])pje/i.test(loc.hostname + loc.pathname)) return false;
+      return /^aplicacoes\d*\.(?:trt2|trtsp)\.jus\.br$/i.test(loc.hostname)
+        || /\/(?:consulta|sap|processo|sisdoc|acompanhamento)/i.test(loc.pathname);
     },
     coletarMovsDom: coletarMovsBlocosData,
     seletoresMov: [
@@ -2835,7 +2857,8 @@
       return /(?:^|\.)tjpe\.jus\.br$/i.test(loc.hostname) && /\/consultaprocessualunificada/i.test(loc.pathname);
     },
     prepararPagina(doc) {
-      if (!doc || !/\/processo\//i.test((doc.location && doc.location.pathname) || '')) return;
+      const rotaTjpe = ((doc && doc.location && doc.location.pathname) || '') + ((doc && doc.location && doc.location.hash) || '');
+      if (!doc || !/\/processo\//i.test(rotaTjpe)) return;
       try {
         const win = doc.defaultView || window;
         // 1. Expande "Exibir todas as partes" e "Exibir todas as movimentações" no AngularJS do TJPE (nunca re-clica se já diz "Exibir apenas 5")
@@ -3030,8 +3053,11 @@
   }
 
   function obterSeletorAnexos(adapter) {
-    const uniao = new Set([...(adapter && adapter.seletoresAnexos ? adapter.seletoresAnexos : []), ...AdapterGenerico.seletoresAnexos]);
-    return Array.from(uniao).join(',');
+    // Adapters dedicados já declaram seus próprios seletores precisos (evita vazar a[href*="detalhe"] e a[title*="Visualizar"] do AdapterGenerico!)
+    if (adapter && adapter.id !== 'generico' && Array.isArray(adapter.seletoresAnexos) && adapter.seletoresAnexos.length) {
+      return Array.from(new Set(adapter.seletoresAnexos)).join(',');
+    }
+    return Array.from(new Set(AdapterGenerico.seletoresAnexos)).join(',');
   }
 
   function extrairLinkUniversal(el, adapter, loc, ehSensivelFn, registrarMetaDocFn) {
@@ -3064,7 +3090,7 @@
         urlFinal = resOc;
       }
       if (!urlFinal && onclick) {
-        const m = onclick.match(/['"](\/(?:cpopg|cposg|pje|eproc|projudi)\/[^'"]+)['"]/i)
+        const m = onclick.match(/['"](\/(?:cpopg5?|cposg5?|pje|eproc|projudi)\/[^'"]+)['"]/i)
           || onclick.match(/['"](https?:\/\/[^'"]+|\/[^'"]+\.(?:pdf|seam|do|action|php|jsp)[^'"]*)['"]/i)
           || onclick.match(/['"](BuscaProcesso\?[^'"]+)['"]/i);
         if (m) urlFinal = new URL(m[1], loc.href).href;
@@ -3072,13 +3098,14 @@
           const d = onclick.match(/(?:cdDocumento|idDocumento|idDoc|documentoId|idProcessoDoc|Id_MovimentacaoArquivo)\s*[:=]\s*['"]?(\d+)['"]?/i);
           if (d) {
             if (adapter && adapter.id === 'esaj') {
-              const prefixo = loc.pathname.includes('/cposg/') ? '/cposg' : '/cpopg';
+              const mEsajP = /\/(cpopg5?|cposg5?)\//i.exec(loc.pathname || '');
+              const prefixo = mEsajP ? '/' + mEsajP[1] : '/cpopg';
               urlFinal = `${loc.origin}${prefixo}/obterDocumento.do?cdDocumento=${d[1]}`;
-            } else if (adapter && adapter.id === 'pje') {
+            } else if (adapter && adapter.id === 'pje' && !/\/(?:consultaprocessual|detalhe-processo|pje-consulta-api)\b/i.test(loc.pathname || '')) {
               const mPrefixo = /^(\/[^/]+)\//.exec(loc.pathname);
               const ctxPath = (mPrefixo && !/^\/Processo$/i.test(mPrefixo[1])) ? mPrefixo[1] : '';
               urlFinal = `${loc.origin}${ctxPath}/Processo/ConsultaDocumento/listView.seam?idDocumento=${d[1]}`;
-            } else if (adapter && adapter.id === 'projudi') {
+            } else if (adapter && adapter.id === 'projudi' && (/tjgo\.jus\.br$/i.test(loc.hostname || '') || /BuscaProcesso/i.test(loc.pathname || ''))) {
               urlFinal = `${loc.origin}${loc.pathname}?PaginaAtual=6&Id_MovimentacaoArquivo=${d[1]}`;
             }
           }
@@ -3230,7 +3257,7 @@
       if (doc.__izanagiJbClicados && doc.__izanagiJbClicados.clear) doc.__izanagiJbClicados.clear();
       if (doc.__izanagiProjudiExpandidos && doc.__izanagiProjudiExpandidos.clear) doc.__izanagiProjudiExpandidos.clear();
       if (typeof doc.querySelectorAll === 'function') {
-        doc.querySelectorAll('[role="button"], button, a, span[onclick], img[onclick], .anexos span, em.fa-file-pdf-o, i.fa-file-pdf-o, [class*="fa-file-pdf"]').forEach((el) => {
+        doc.querySelectorAll('[role="button"], button, ion-button, a, span[onclick], img[onclick], .anexos span, em.fa-file-pdf-o, i.fa-file-pdf-o, [class*="fa-file-pdf"], i.bi-filetype-pdf, i.bi-file-earmark-pdf, [class*="filetype-pdf"]').forEach((el) => {
           if (el.__izanagiJbMaisIgnorar) el.__izanagiJbMaisIgnorar = false;
           if (el.__izanagiJbLido) el.__izanagiJbLido = false;
           if (el.__izanagiPjeDocLido) el.__izanagiPjeDocLido = false;
@@ -3245,12 +3272,12 @@
     } catch (e) {}
   }
 
-  function prepararPaginas(adapter, docs) {
+  function prepararPaginas(adapter, docs, forcar) {
     for (const d of docs || []) {
       try {
-        if (adapter && typeof adapter.prepararPagina === 'function') adapter.prepararPagina(d);
+        if (adapter && typeof adapter.prepararPagina === 'function') adapter.prepararPagina(d, !!forcar);
         else if (typeof AdapterESAJ.prepararPagina === 'function' && AdapterESAJ.detectar(d.defaultView ? d.defaultView.location : window.location, d)) {
-          AdapterESAJ.prepararPagina(d);
+          AdapterESAJ.prepararPagina(d, !!forcar);
         }
       } catch (e) {}
     }

@@ -1096,7 +1096,7 @@
   const TRIBUNAIS_CNJ = {
     '8.01': { sigla: 'TJAC', url: (c) => urlEsajDireta('https://esaj.tjac.jus.br', c) },
     '8.02': { sigla: 'TJAL', url: (c) => urlEsajDireta('https://www2.tjal.jus.br', c) },
-    '8.03': { sigla: 'TJAP', url: (c) => `https://pje.tjap.jus.br/1g/ConsultaPublica/listView.seam` },
+    '8.03': { sigla: 'TJAP', url: (c) => `https://pje.tjap.jus.br/1gconsulta/ConsultaPublica/listView.seam` },
     '8.04': { sigla: 'TJAM', url: (c) => urlEsajDireta('https://consultasaj.tjam.jus.br', c) },
     '8.05': { sigla: 'TJBA', url: (c) => `https://consultapublicapje.tjba.jus.br/pje/ConsultaPublica/listView.seam` },
     '8.06': { sigla: 'TJCE', url: (c) => urlEsajDireta('https://esaj.tjce.jus.br', c) },
@@ -1106,28 +1106,29 @@
     '8.10': { sigla: 'TJMA', url: (c) => `https://pje.tjma.jus.br/pje/ConsultaPublica/listView.seam` },
     '8.11': { sigla: 'TJMT', url: (c) => `https://consultaprocessual.tjmt.jus.br/` },
     '8.12': { sigla: 'TJMS', url: (c) => urlEsajDireta('https://esaj.tjms.jus.br', c, '/cpopg5') },
-    '8.13': { sigla: 'TJMG', url: (c) => `https://pje.tjmg.jus.br/pje/ConsultaPublica/listView.seam` },
-    '8.14': { sigla: 'TJPA', url: (c) => `https://consulta-processual-unificada-prd.tjpa.jus.br/#/consulta-publica` },
+    '8.13': { sigla: 'TJMG', url: (c) => `https://pje-consulta-publica.tjmg.jus.br/` },
+    '8.14': { sigla: 'TJPA', url: (c) => `https://consulta-processual-unificada-prd.tjpa.jus.br/#/consulta` },
     '8.15': { sigla: 'TJPB', url: (c) => `https://consultapublica.tjpb.jus.br/pje/ConsultaPublica/listView.seam` },
     '8.16': { sigla: 'TJPR', url: (c) => `https://consulta.tjpr.jus.br/projudi_consulta/` },
     '8.17': { sigla: 'TJPE', url: (c) => `https://srv01.tjpe.jus.br/consultaprocessualunificada/` },
     '8.18': { sigla: 'TJPI', url: (c) => `https://pje.tjpi.jus.br/1g/ConsultaPublica/listView.seam` },
     '8.19': { sigla: 'TJRJ', url: (c) => `https://www3.tjrj.jus.br/consultaprocessual/#/consultapublica?numProcesso=${encodeURIComponent(c)}` },
     '8.20': { sigla: 'TJRN', url: (c) => `https://pje1gconsulta.tjrn.jus.br/consultapublica/ConsultaPublica/listView.seam` },
-    '8.21': { sigla: 'TJRS', url: (c) => `https://consulta.tjrs.jus.br/consultaprocessual/` },
+    '8.21': { sigla: 'TJRS', url: (c) => `https://consulta.tjrs.jus.br/consulta-processual/` },
     '8.22': { sigla: 'TJRO', url: (c) => `https://pjepg.tjro.jus.br/consulta/ConsultaPublica/listView.seam` },
     '8.23': { sigla: 'TJRR', url: (c) => `https://pje.tjrr.jus.br/pje/ConsultaPublica/listView.seam` },
-    '8.24': { sigla: 'TJSC', url: (c) => `https://eproc1g.tjsc.jus.br/eproc/externo_controlador.php?acao=processo_consulta_publica` },
+    '8.24': { sigla: 'TJSC', url: (c) => `https://eprocwebcon.tjsc.jus.br/consulta1g/externo_controlador.php?acao=processo_consulta_publica` },
     '8.25': { sigla: 'TJSE', url: (c) => `https://www.tjse.jus.br/portal/consultas/nova-consulta-processual` },
     '8.26': { sigla: 'TJSP', url: (c) => urlEsajDireta('https://esaj.tjsp.jus.br', c) },
     '8.27': { sigla: 'TJTO', url: (c) => `https://eproc1.tjto.jus.br/eprocV2_prod_1grau/externo_controlador.php?acao=processo_consulta_publica_tjto` },
-    '4.01': { sigla: 'TRF1', url: (c) => `https://pje1g.trf1.jus.br/consultapublica/ConsultaPublica/listView.seam` },
-    '4.02': { sigla: 'TRF2', url: (c) => `https://eproc.trf2.jus.br/eproc/externo_controlador.php?acao=processo_consulta_publica` },
+    '4.01': { sigla: 'TRF1', url: (c) => `https://pje1g-consultapublica.trf1.jus.br/consultapublica/ConsultaPublica/listView.seam` },
+    '4.02': { sigla: 'TRF2', url: (c) => `https://eproc-consulta.trf2.jus.br/eproc/externo_controlador.php?acao=processo_consulta_publica` },
     '4.03': { sigla: 'TRF3', url: (c) => `https://pje1g-jus.trf3.jus.br/pje/ConsultaPublica/listView.seam` },
     '4.04': { sigla: 'TRF4', url: (c) => `https://consulta.trf4.jus.br/trf4/controlador.php?acao=consulta_processual_pesquisa` },
     '4.05': { sigla: 'TRF5', url: (c) => `https://pje.trf5.jus.br/pjeconsulta/ConsultaPublica/listView.seam` },
     '4.06': { sigla: 'TRF6', url: (c) => `https://pje1g.trf6.jus.br/consultapublica/ConsultaPublica/listView.seam` },
     '1.00': { sigla: 'STF', url: () => `https://portal.stf.jus.br/processos/` },
+    '2.00': { sigla: 'CNJ', url: () => `https://www.cnj.jus.br/pjecnj/ConsultaPublica/listView.seam` },
     '3.00': { sigla: 'STJ', url: () => `https://processo.stj.jus.br/processo/pesquisa/` },
     '5.00': { sigla: 'TST', url: () => `https://consultaprocessual.tst.jus.br/consultaProcessual/consultaTstNumUnica.do` },
     '9.13': { sigla: 'TJMMG', url: () => `https://eproc1g.tjmmg.jus.br/eproc/externo_controlador.php?acao=processo_consulta_publica` },
@@ -1152,7 +1153,7 @@
         const reg = Number(m[2]);
         if (reg >= 1 && reg <= 24) {
           sigla = `TRT${reg}`;
-          urlTribunal = `https://pje.trt${reg}.jus.br/consultaprocessual/`;
+          urlTribunal = `https://pje.trt${reg}.jus.br/consultaprocessual/detalhe-processo/${encodeURIComponent(c)}/1`;
         }
       } else if (m[1] === '6') {
         sigla = m[2] === '00' ? 'TSE' : (UF_TR_MAP[m[2]] ? `TRE-${UF_TR_MAP[m[2]]}` : 'TRE');
