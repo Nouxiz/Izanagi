@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.33'; } catch (e) { return '4.7.33'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.34'; } catch (e) { return '4.7.34'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -2664,11 +2664,43 @@
       tituloOficial: true
     });
     setStatus(`Lendo PDF da aba (${nomeArq})…`);
+    const lerViaXhrBin = (urlBin) => new Promise((resolve) => {
+      try {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', urlBin, true);
+        xhr.responseType = 'arraybuffer';
+        xhr.timeout = 25000;
+        xhr.onload = () => {
+          if ((xhr.status === 0 || (xhr.status >= 200 && xhr.status < 300)) && xhr.response && xhr.response.byteLength > 0) {
+            resolve(xhr.response);
+          } else {
+            resolve(null);
+          }
+        };
+        xhr.onerror = () => resolve(null);
+        xhr.ontimeout = () => resolve(null);
+        xhr.send();
+      } catch (e) {
+        resolve(null);
+      }
+    });
     let buf = null;
     try {
-      if (location.protocol === 'blob:' || location.protocol === 'file:') {
-        const resp = await fetch(uAtual);
-        if (resp && resp.ok) buf = await resp.arrayBuffer();
+      if (location.protocol === 'file:') {
+        // No Chrome, window.fetch('file:///...') falha com "URL scheme file is not supported"; XHR + fallback BG_FETCH_FILE leem os bytes nativamente!
+        buf = await lerViaXhrBin(uAtual);
+        if (!buf) {
+          try {
+            const rf = await chrome.runtime.sendMessage({ acao: 'BG_FETCH_FILE', url: uAtual });
+            if (rf && rf.ok && rf.b64) buf = b64ParaArrayBuffer(rf.b64);
+          } catch (eBgF) {}
+        }
+      } else if (location.protocol === 'blob:') {
+        try {
+          const resp = await fetch(uAtual);
+          if (resp && resp.ok) buf = await resp.arrayBuffer();
+        } catch (eBlob) {}
+        if (!buf) buf = await lerViaXhrBin(uAtual);
       } else {
         const r = await baixar(uAtual);
         if (r && r.buf) buf = r.buf;
@@ -2680,12 +2712,14 @@
     } catch (e) {}
     if (sid !== sessaoId) return;
     if (!buf || !ehPDF(buf, 'application/pdf')) {
+      pdfAbaLidoUrl = '';
       setStatus('Não foi possível ler os bytes deste PDF (em arquivo local, ative "Permitir acesso aos URLs de arquivo" em chrome://extensions).');
       agendarUI();
       return;
     }
     const paginasColetadas = [];
-    const txt = await pdfParaTexto(buf, metaAba, { paginasTexto: paginasColetadas });
+    const detAba = {};
+    const txt = await pdfParaTexto(buf, metaAba, { paginasTexto: paginasColetadas, detalhe: detAba });
     if (sid !== sessaoId) return;
     paginasPdfAba = paginasColetadas;
     if (metaAba && ((txt && txt.trim().length >= 10) || !metaAba.escaneado)) metaAba.lido = true;
@@ -2694,7 +2728,9 @@
       pdfUrl: uAtual,
       rotulo: nomeArq
     });
-    if (metaAba && metaAba.escaneado && (!txt || txt.trim().length < 20)) {
+    if (detAba.erro && (!txt || txt.trim().length < 20)) {
+      setStatus(`Erro ao ler PDF da aba: ${detAba.erro}`);
+    } else if (metaAba && metaAba.escaneado && (!txt || txt.trim().length < 20)) {
       setStatus('PDF em imagem detectado — clique em 🔍 OCR no painel para ler o texto.');
     } else {
       setStatus(`Status: pronto.`);
@@ -4230,6 +4266,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.34', [
+        'Leitura de PDFs locais (file:///*.pdf, ex.: Downloads): corrigido o erro onde window.fetch("file:///...") falhava no Chrome mesmo com "Permitir acesso aos URLs de arquivo" ativado ("0 PDFs lidos") — agora lê nativamente via XMLHttpRequest (arraybuffer) com fallback seguro BG_FETCH_FILE no Service Worker restrito exclusivamente ao PDF aberto na aba.'
+      ]],
       ['4.7.33', [
         'Jusbrasil Soluções BGC (app.jusbrasilsolucoes.com.br): bloqueado o lote GraphQL da conta logada (GroupProfileViewer, ImpersonationBannerStatus, JusSolucoesSidebar, profile) para nunca vazar o e-mail/nome do analista nos Dados do processo.',
         'Movimentações no Jusbrasil BGC: TimelineQuery agora alimenta automaticamente o contador e a busca de movimentações, e trocar para a aba Documentos não zera mais as movimentações já coletadas ("0 movs").',

@@ -515,6 +515,38 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.acao === 'BG_FETCH_FILE' && msg.url) {
+    const uReq = String(msg.url || '').split('#')[0];
+    const uTab = String((sender.tab && sender.tab.url) || '').split('#')[0];
+    if (!sender.tab || !uReq || uReq !== uTab || !/^file:\/\/\/.+\.pdf$/i.test(uReq)) {
+      sendResponse({ ok: false, status: 403, error: 'arquivo local nao permitido' });
+      return;
+    }
+    (async () => {
+      try {
+        const resp = await fetch(uReq);
+        if (!resp || (!resp.ok && resp.status !== 0)) {
+          sendResponse({ ok: false, status: (resp && resp.status) || 0, error: 'falha ao ler arquivo local' });
+          return;
+        }
+        let bytes = await lerBytesComLimite(resp, MAX_BYTES);
+        if (!bytes) { sendResponse({ ok: false, status: 413, error: 'PDF excede 25MB' }); return; }
+        const partes = [];
+        const CHUNK = 0x8000;
+        for (let i = 0; i < bytes.length; i += CHUNK) {
+          partes.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
+        }
+        bytes = null;
+        const binStr = partes.join('');
+        partes.length = 0;
+        sendResponse({ ok: true, status: 200, ct: 'application/pdf', url: uReq, b64: btoa(binStr) });
+      } catch (e) {
+        sendResponse({ ok: false, error: (e && e.message) || 'erro ao ler arquivo local' });
+      }
+    })();
+    return true;
+  }
+
   if (msg.acao === 'VINCULOS_SALVAR_E_CRUZAR' && msg.fp && msg.fp.cnj) {
     sessaoQueue = sessaoQueue.then(async () => {
       const mapa = await lerSessao();
