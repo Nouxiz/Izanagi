@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.32'; } catch (e) { return '4.7.32'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.33'; } catch (e) { return '4.7.33'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -583,20 +583,20 @@
 
     // Extração de Processo Principal (Precatória, Execução de Pena, Incidente) e Digital para Vínculos
     if (IS_TOP && typeof P.extrairVinculosInfo === 'function') {
-      const vInfo = P.extrairVinculosInfo(texto);
-      vInfo.bos.forEach((x) => fpSessao.bos.add(x));
-      vInfo.ips.forEach((x) => fpSessao.ips.add(x));
-      vInfo.reus.forEach((x) => fpSessao.reus.add(x));
-      (vInfo.advogados || []).forEach((x) => fpSessao.advogados.add(x));
-      (vInfo.oabs || []).forEach((x) => fpSessao.oabs.add(x));
-      if (tipo === 'tela' && /(?:^|[\r\n\t|])\s*Classe(?:\s+(?:Processual|Judicial|da\s+A[çc][ãa]o))?\s*(?:[:\t\r\n]+)/i.test(texto.slice(0, 8000))) {
-        fpSessao.classeDaCapa = true;
-        fpSessao.classe = vInfo.classe || '';
-      } else if (vInfo.classe && !fpSessao.classeDaCapa && (!fpSessao.classe || tipo === 'tela')) {
-        fpSessao.classe = vInfo.classe;
-      }
       const ehDocAntec = !!(E && typeof E.ehDocumentoAntecedentes === 'function' && E.ehDocumentoAntecedentes(texto, metaCompleta.rotulo));
+      const vInfo = P.extrairVinculosInfo(texto);
       if (!ehDocAntec) {
+        vInfo.bos.forEach((x) => fpSessao.bos.add(x));
+        vInfo.ips.forEach((x) => fpSessao.ips.add(x));
+        vInfo.reus.forEach((x) => fpSessao.reus.add(x));
+        (vInfo.advogados || []).forEach((x) => fpSessao.advogados.add(x));
+        (vInfo.oabs || []).forEach((x) => fpSessao.oabs.add(x));
+        if (tipo === 'tela' && /(?:^|[\r\n\t|])\s*Classe(?:\s+(?:Processual|Judicial|da\s+A[çc][ãa]o))?\s*(?:[:\t\r\n]+)/i.test(texto.slice(0, 8000))) {
+          fpSessao.classeDaCapa = true;
+          fpSessao.classe = vInfo.classe || '';
+        } else if (vInfo.classe && !fpSessao.classeDaCapa && (!fpSessao.classe || tipo === 'tela')) {
+          fpSessao.classe = vInfo.classe;
+        }
         for (const itP of extraido.processos || []) {
           if (itP.v && itP.v !== processo) fpSessao.cnjsCitados.add(itP.v);
         }
@@ -2459,8 +2459,9 @@
     });
 
     const movs = Array.from(vistos.values());
-    movsLocais = movs;
-    if (IS_TOP) stats.movs = movs.length + movsRemotas.size;
+    // Em SPAs com sub-abas (ex.: Jusbrasil Movimentações -> Documentos), não zera movsLocais ao trocar para a aba de anexos
+    if (movs.length > 0 || !movsLocais.length) movsLocais = movs;
+    if (IS_TOP) stats.movs = movsLocais.length + movsRemotas.size;
     else if (movs.length) {
       const novaSigMov = movs.length + '|' + movs[0].texto.slice(0, 40) + '|' + movs[movs.length - 1].texto.slice(0, 40);
       if (novaSigMov !== movsEnviadasSig) {
@@ -3046,8 +3047,8 @@
               }
               return '';
             };
-            const DESC_KEYS = ['descricao', 'movimento', 'movimentacao', 'des_movimento', 'descMovimento', 'dsc_movimento', 'desc_movimento', 'des_movimentacao', 'ds_movimento', 'txt_movimento', 'descricaoMovimento', 'historico', 'texto', 'complemento', 'nome', 'detalhe'];
-            const DATA_KEYS = ['data', 'dataHora', 'dataMovimentacao', 'dataMovimento', 'dat_movimento', 'dtMovimento', 'dt_movimento', 'dta_movimento', 'dt_movimentacao', 'dtMovimentacao', 'data_movimento', 'data_mov', 'dat_mov', 'dh_movimento', 'data_hora', 'dataPublicacao', 'dataCadastro'];
+            const DESC_KEYS = ['descricao', 'description', 'movimento', 'movimentacao', 'des_movimento', 'descMovimento', 'dsc_movimento', 'desc_movimento', 'des_movimentacao', 'ds_movimento', 'txt_movimento', 'descricaoMovimento', 'historico', 'texto', 'text', 'title', 'complemento', 'nome', 'detalhe'];
+            const DATA_KEYS = ['data', 'date', 'dataHora', 'dataMovimentacao', 'dataMovimento', 'movementDate', 'createdAt', 'dat_movimento', 'dtMovimento', 'dt_movimento', 'dta_movimento', 'dt_movimentacao', 'dtMovimentacao', 'data_movimento', 'data_mov', 'dat_mov', 'dh_movimento', 'data_hora', 'dataPublicacao', 'dataCadastro'];
             const pareceArrayMovs = (arr) => arr.some((it) => it && typeof it === 'object' && !!lerCampo(it, DESC_KEYS) && !!lerCampo(it, DATA_KEYS));
             const coletarMovsJson = (o, prof, emListaMov) => {
               if (!o || prof > 6) return;
@@ -3152,11 +3153,14 @@
           const ehJbOuJp = adapterAtivo && (adapterAtivo.id === 'jusbrasil' || adapterAtivo.id === 'juspro');
           const ehSoSignedUrl = gqlOps.length > 0 && gqlOps.every((op) => /signedurl/i.test(op));
           const ehCatalogoAnexos = gqlOps.some((op) => /attachments/i.test(op)) || /"cproLawsuitAttachment|"attachments"\s*:\s*\{/i.test(d.texto || '');
-          const ehOpIgnorada = (gqlOps.length > 0 && gqlOps.every((op) => /^(?:SessionCheck|Search|Autocomplete|Notification|User|Account|Profile|Candidate|Person|BackgroundCheck|LawsuitsBy|RelatedLawsuits|TopbarAccountSwitcher)/i.test(op)))
+          const ehOpIgnorada = (gqlOps.length > 0 && gqlOps.every((op) => /^(?:SessionCheck|Search|Autocomplete|Notification|User|Account|Profile|GroupProfileViewer|ImpersonationBannerStatus|JusSolucoesSidebar|Candidate|Person|BackgroundCheck|LawsuitsBy|RelatedLawsuits|TopbarAccountSwitcher)/i.test(op)))
             || (gqlOps.includes('DocumentModalQuery') && /"documentByNumericID"|"artifact"\s*:\s*"JURISPRUDENCIA"/i.test(d.texto || ''));
 
           if (ehOpIgnorada) return;
           if (ehCatalogoAnexos) indexarCatalogoAnexosJson(d.texto);
+          if (ehJbOuJp && gqlOps.some((op) => /timeline/i.test(op))) {
+            extrairMovsJsonApi(d.texto, 'Movimentação');
+          }
 
           // Anti-contaminação: em Jusbrasil/Juspro, ignora SignedUrl residual de clique anterior logo após troca de processo na SPA
           if (ehJbOuJp && ehSoSignedUrl && ultimoResetSpaTs && (Date.now() - ultimoResetSpaTs < 550)) {
@@ -4226,6 +4230,11 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.33', [
+        'Jusbrasil Soluções BGC (app.jusbrasilsolucoes.com.br): bloqueado o lote GraphQL da conta logada (GroupProfileViewer, ImpersonationBannerStatus, JusSolucoesSidebar, profile) para nunca vazar o e-mail/nome do analista nos Dados do processo.',
+        'Movimentações no Jusbrasil BGC: TimelineQuery agora alimenta automaticamente o contador e a busca de movimentações, e trocar para a aba Documentos não zera mais as movimentações já coletadas ("0 movs").',
+        'Certidões de Antecedentes Criminais (FAC): não contaminam mais os réus, BOs, IPs nem a classe da digital de sessão (evitando falsos vínculos quando há muitas certidões de antecedentes no processo).'
+      ]],
       ['4.7.32', [
         'Auditoria ao vivo dos 75 portais judiciais da planilha (todos os 27 TJs, TRFs 1–6, SEEU, TSE e TRTs): corrigida a detecção do Projudi TJPR após redirecionamento para consulta.tjpr.jus.br/projudi_consulta/ (antes caía no adapter genérico por causa do underscore "_").',
         'Blindagem de rede e anti-bot: bloqueado honeypot do Anubis (/.within.website/x/cmd/anubis/api/honeypot/ detectado no PJe TRT-23), links "Meu perfil" e "Caixa Postal" em todos os 6 e-SAJs (/esaj/cadastro.do, /caixapostal), menus do Projudi TJGO (TipoConsultaProcesso=, CertidaoSegundoGrau...PJ), OAuth/acessibilidade/institucionais em PJe, eproc, TJMG e TRTs.',
