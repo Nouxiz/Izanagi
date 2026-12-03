@@ -317,6 +317,17 @@ async function executarOcrPdf(msg) {
       return { ok: false, cancelado: true, texto: '', pagsOcr: 0, totalPags: 0 };
     }
     avisar('Abrindo PDF no PDF.js…');
+    if (bytes && bytes.byteLength > 1029) {
+      const limScan = Math.min(bytes.byteLength - 5, 16384);
+      let offPdf = -1;
+      for (let k = 0; k <= limScan; k++) {
+        if (bytes[k] === 0x25 && bytes[k + 1] === 0x50 && bytes[k + 2] === 0x44 && bytes[k + 3] === 0x46 && bytes[k + 4] === 0x2d) {
+          offPdf = k;
+          break;
+        }
+      }
+      if (offPdf > 1024) bytes = bytes.subarray(offPdf);
+    }
     loadingTask = pdfjsLib.getDocument({
       data: bytes,
       isEvalSupported: false,

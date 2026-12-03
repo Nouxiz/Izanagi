@@ -188,9 +188,15 @@
     return postarOuEnfileirar(Object.assign({ __izanagi: true, tipo: 'NET' }, obj), transfer);
   }
   function ehPDF(buf) {
-    if (!buf || buf.byteLength < 4) return false;
-    const b = new Uint8Array(buf, 0, 4);
-    return b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
+    if (!buf || buf.byteLength < 5) return false;
+    const lim = Math.min(buf.byteLength - 5, 2048);
+    const b = new Uint8Array(buf, 0, lim + 5);
+    for (let i = 0; i <= lim; i++) {
+      if (b[i] === 0x25 && b[i + 1] === 0x50 && b[i + 2] === 0x44 && b[i + 3] === 0x46 && b[i + 4] === 0x2d) {
+        return true;
+      }
+    }
+    return false;
   }
   const pdfsRecentes = new Map();
   function assinaturaPdfBin(buf) {

@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.30'; } catch (e) { return '4.7.30'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.7.31'; } catch (e) { return '4.7.31'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -1432,10 +1432,21 @@
       const precisaCloneOcr = /^blob:/i.test(uMetaPdf)
         || /storage\.googleapis\.com|amazonaws\.com|[?&](?:X-Goog-Signature|X-Amz-Signature)=/i.test(uMetaPdf)
         || (buf && buf.byteLength <= 4 * 1024 * 1024);
-      let bytesOrig = (!silencioso && precisaCloneOcr && buf && buf.byteLength > 0 && buf.byteLength <= 12 * 1024 * 1024)
-        ? new Uint8Array(buf.slice(0))
+      const offPdf = acharOffsetPdf(buf, 16384);
+      const baseOff = offPdf > 1024 ? offPdf : 0;
+      let bytesOrig = (!silencioso && precisaCloneOcr && buf && buf.byteLength > baseOff && (buf.byteLength - baseOff) <= 12 * 1024 * 1024)
+        ? new Uint8Array(buf.slice(baseOff))
         : null;
-      doc = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, verbosity: 0 }).promise;
+      const bytesPdf = baseOff > 0 ? new Uint8Array(buf.slice(baseOff)) : new Uint8Array(buf.slice(0));
+      try {
+        doc = await lib.getDocument({ data: bytesPdf, isEvalSupported: false, verbosity: 0 }).promise;
+      } catch (eOpenPdf) {
+        if (offPdf > 0 && baseOff === 0 && buf.byteLength > offPdf) {
+          doc = await lib.getDocument({ data: new Uint8Array(buf.slice(offPdf)), isEvalSupported: false, verbosity: 0 }).promise;
+        } else {
+          throw eOpenPdf;
+        }
+      }
       const partes = [];
       const totalPags = doc.numPages;
       let charsUteisTotal = 0;
@@ -1549,11 +1560,20 @@
   }
 
   // ---------------------------------------------------------------- download de anexos
-  const ehPDF = (buf) => {
-    if (!buf || buf.byteLength < 4) return false;
-    const b = new Uint8Array(buf, 0, 4);
-    return b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
-  };
+  // ISO 32000-1 §7.5.2 / PDFium / PDF.js permitem bytes/BOM/espaços/cabeçalho antes de "%PDF-";
+  // varre até 2 KB por padrão e até 16 KB quando Content-Type já declara application/pdf (ex.: PDFs MPSC/eproc/TJSC).
+  function acharOffsetPdf(buf, maxScan) {
+    if (!buf || buf.byteLength < 5) return -1;
+    const lim = Math.min(buf.byteLength - 5, maxScan || 2048);
+    const b = new Uint8Array(buf, 0, lim + 5);
+    for (let i = 0; i <= lim; i++) {
+      if (b[i] === 0x25 && b[i + 1] === 0x50 && b[i + 2] === 0x44 && b[i + 3] === 0x46 && b[i + 4] === 0x2d) {
+        return i;
+      }
+    }
+    return -1;
+  }
+  const ehPDF = (buf, ct) => acharOffsetPdf(buf, /application\/pdf/i.test(ct || '') ? 16384 : 2048) >= 0;
 
   const ehRTF = (buf) => {
     if (!buf || buf.byteLength < 6) return false;
@@ -2122,7 +2142,7 @@
       return null;
     }
     const d = obterMetaDoc(url, metaPai && metaPai.cdDoc) || metaPai || { url, cdDoc: extrairCdDoc(url) };
-    if (ehPDF(r.buf)) {
+    if (ehPDF(r.buf, r.ct)) {
       d.pdfUrl = r.url || url;
       const t = await pdfParaTexto(r.buf, d);
       if (sid !== sessaoId) return null;
@@ -2133,6 +2153,21 @@
         rotulo: montarRotuloFonte(d, 'pdf')
       });
       return t;
+    }
+    // Se o servidor declarou application/pdf mas "%PDF-" estava fora da janela inicial (ex.: envelope assinado), ainda tenta abrir no PDF.js antes de descartar como binário
+    if (/application\/pdf/i.test(r.ct || '') && r.buf && r.buf.byteLength >= 32) {
+      d.pdfUrl = r.url || url;
+      const tFallbackPdf = await pdfParaTexto(r.buf, d);
+      if (sid !== sessaoId) return null;
+      if ((tFallbackPdf && tFallbackPdf.trim().length > 0) || d.escaneado) {
+        entregar(tFallbackPdf, 'pdf', {
+          url: d.url || url,
+          pdfUrl: d.pdfUrl,
+          cdDoc: d.cdDoc || extrairCdDoc(url),
+          rotulo: montarRotuloFonte(d, 'pdf')
+        });
+        return tFallbackPdf;
+      }
     }
     if (ehRTF(r.buf)) {
       d.pdfUrl = r.url || url;
@@ -2613,7 +2648,7 @@
       }
     } catch (e) {}
     if (sid !== sessaoId) return;
-    if (!buf || !ehPDF(buf)) {
+    if (!buf || !ehPDF(buf, 'application/pdf')) {
       setStatus('Não foi possível ler os bytes deste PDF (em arquivo local, ative "Permitir acesso aos URLs de arquivo" em chrome://extensions).');
       agendarUI();
       return;
@@ -3893,13 +3928,17 @@
         const ct = r.ct;
         const base = r.url || a.url;
         const bytesLen = buf.byteLength;
-        const isPdf = ehPDF(buf);
+        const isPdf = ehPDF(buf, ct);
         const isRtf = !isPdf && ehRTF(buf);
         const detPdf = {};
         const txtDireto = isPdf
           ? await pdfParaTexto(buf, null, { silencioso: true, detalhe: detPdf })
           : (isRtf ? rtfParaTexto(buf) : null);
-        linhas.push(`  status 200${r.redirected ? ' (redirecionado para ' + redigir(base) + ')' : ''}, ${ct}, ${bytesLen} bytes, ${isRtf ? `RTF: sim (texto=${txtDireto.length} chars)` : `PDF: ${isPdf ? 'sim (pags=' + (detPdf.pags || '?') + ' [' + (detPdf.amostraPags || '') + '], texto=' + (txtDireto ? txtDireto.length : 0) + ' chars)' : 'não'}`}`);
+        const hdrHex = (!isPdf && !isRtf && bytesLen >= 4)
+          ? ' hdr=' + Array.from(new Uint8Array(buf, 0, Math.min(8, bytesLen))).map((x) => x.toString(16).padStart(2, '0')).join('')
+          : '';
+        const offInfo = isPdf ? (() => { const o = acharOffsetPdf(buf, 16384); return o > 0 ? ` off=${o}` : ''; })() : '';
+        linhas.push(`  status 200${r.redirected ? ' (redirecionado para ' + redigir(base) + ')' : ''}, ${ct}, ${bytesLen} bytes, ${isRtf ? `RTF: sim (texto=${txtDireto.length} chars)` : `PDF: ${isPdf ? 'sim' + offInfo + ' (pags=' + (detPdf.pags || '?') + ' [' + (detPdf.amostraPags || '') + '], texto=' + (txtDireto ? txtDireto.length : 0) + ' chars)' : 'não' + hdrHex}`}`);
         if (!isPdf && !isRtf) {
           const html = decodificar(buf, ct);
           const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -4157,6 +4196,9 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.7.31', [
+        'PDFs com bytes/BOM/cabeçalho antes de "%PDF-" (ex.: MPSC / eproc TJSC / envelopes assinados): ehPDF() em content.js e interceptor.js agora segue a especificação ISO 32000-1 / PDFium e varre até 2 KB (e até 16 KB quando Content-Type for application/pdf), com fallback automático de offset em pdfParaTexto() e ocr.js — corrige casos em que o PDF abria no navegador mas retornava "PDF: não" e ficava sem leitura nem selo.'
+      ]],
       ['4.7.30', [
         'Detecção de PDFs escaneados no Projudi/TJPR, eproc, PJe e SEEU: textoSemCarimboDigital agora remove tarjas laterais de assinatura digital ("Documento assinado digitalmente, conforme MP nº 2.200-2/2001, Lei nº 11.419/2006, resolução do Projudi, do TJPR/OE · Validação deste em ... - Identificador: ... · PROJUDI - Processo: ... · JUNTADA DE ..."), somado ao detector universal de tarja repetida entre páginas com imagem (ex.: Termos de Comparecimento manuscritos agora acendem o alerta 🖼️ Páginas com imagem e liberam OCR).',
         'Telefones de cabeçalho institucional (Fórum / Juizado / Vara / Delegacia / Balcão Virtual) bloqueados no parser quando sem qualificação pessoal, e "Visualizar original" não sobrescreve mais o título real das cartas no Jusbrasil.'
