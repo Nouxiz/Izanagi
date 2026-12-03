@@ -95,12 +95,15 @@
     'rg', 'cpf', 'cnpj', 'residente', 'residentes', 'domiciliado', 'domiciliada', 'nascido', 'nascida',
     'solteiro', 'solteira', 'casado', 'casada', 'divorciado', 'divorciada', 'viuvo', 'viuva', 'bairro',
     'cidade', 'endereco', 'cep', 'telefone', 'tel', 'celular', 'doc', 'documento', 'processo', 'portador',
-    'portadora', 'brasileiro', 'brasileira', 'natural', 'inscrito', 'inscrita', 'profissao', 'data',
-    'nascimento', 'sexo', 'estado', 'civil', 'email', 'filiacao', 'pai', 'mae', 'genitor',
-    'genitora', 'genitores', 'sob', 'nacionalidade', 'ocupacao', 'requerente', 'requerido', 'autor', 'autora',
-    'reu', 'executado', 'executada', 'vitima', 'advogado', 'advogada', 'oab', 'consta', 'informado',
-    'informada', 'declarado', 'declarada', 'ignorado', 'ignorada', 'desconhecido', 'desconhecida',
-    'ausente', 'falecido', 'falecida', 'inexistente', 'ctps', 'pis', 'pasep', 'titulo', 'eleitor', 'cnh', 'com', 'sem', 'que', 'onde', 'cujo', 'cuja', 'titular', 'expedicao', 'emissao', 'orgao', 'ssp', 'detran', 'uf'
+    'portadora', 'brasileiro', 'brasileira', 'natural', 'naturalidade', 'escolaridade', 'cor', 'raca',
+    'situacao', 'grau', 'local', 'tipo', 'carteira', 'reclamante', 'reclamada', 'reclamado',
+    'inscrito', 'inscrita', 'profissao', 'data', 'nascimento', 'sexo', 'estado', 'civil', 'email',
+    'filiacao', 'pai', 'mae', 'genitor', 'genitora', 'genitores', 'sob', 'nacionalidade', 'ocupacao',
+    'requerente', 'requerido', 'autor', 'autora', 'reu', 'executado', 'executada', 'vitima', 'advogado',
+    'advogada', 'oab', 'consta', 'informado', 'informada', 'declarado', 'declarada', 'ignorado', 'ignorada',
+    'ignorados', 'desconhecido', 'desconhecida', 'desconhecidos', 'ausente', 'falecido', 'falecida',
+    'falecidos', 'inexistente', 'ctps', 'pis', 'pasep', 'titulo', 'eleitor', 'cnh', 'com', 'sem', 'que',
+    'onde', 'cujo', 'cuja', 'titular', 'expedicao', 'emissao', 'orgao', 'ssp', 'detran', 'uf', 'impubere'
   ]);
   const RESERVADAS = [
     'perfil', 'caixa postal', 'sair', 'acessibilidade', 'movimentacoes', 'peticoes', 'data tipo', 'cda valor',
@@ -111,11 +114,13 @@
     'forum', 'foro', 'ministerio publico', 'defensoria', 'procuradoria', 'secretaria', 'prefeitura', 'ltda',
     'eireli', 'nao consta', 'nao informado', 'nao informada', 'nao declarado', 'sem informacao', 'em branco',
     'pessoa fisica', 'pessoa juridica', 'parte autora', 'parte re', 'polo ativo', 'polo passivo',
+    'parte interessada', 'nome social', 'pais desconhecidos', 'pais ignorados', 'pais falecidos',
     'segue anexo', 'vide anexo', 'vide autos', 'vide folhas', 'em sigilo', 'sem registro', 'nada consta',
     'conselho tutelar', 'assistente social', 'policial militar', 'policial civil', 'guarda municipal',
     'oficial de justica', 'delegado de policia', 'promotor de justica', 'juiz de direito', 'juiz federal',
-    'defensor publico', 'curador especial', 'menor infrator',
-    'parto suposto', 'maternidade', 'registro civil', 'registros', 'tabela de temporalidade'
+    'juiz substituto', 'juiz do trabalho', 'defensor publico', 'curador especial', 'menor infrator', 'menor impubere',
+    'parto suposto', 'maternidade', 'registro civil', 'registros', 'tabela de temporalidade',
+    'posto de saude', 'casa de detencao', 'casa de custodia'
   ];
   function chaveTokens(s) {
     return ' ' + normalizar(s).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
@@ -132,18 +137,26 @@
       .map((w) => w.replace(/(['’])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase()))
       .join(' ');
   }
+  const RE_SOBRENOME_E = /^(?:silva|souza|sousa|santos|costa|lima|oliveira|almeida|pereira|ferreira|melo|mello|mota|motta|cunha|ribeiro|carvalho|gomes|martins|rocha|dias|nunes|mendes|araujo|cardoso|teixeira|correia|monteiro|moreira|vieira|castro|campos|barros|freitas|barbosa|pinto|moura|cavalcanti|ramos|lopes|siqueira|borges|andrade|machado|tavares|batista|duarte|nogueira|brito|guimaraes|fonseca|vasconcelos|medeiros|azevedo|farias|paiva|pinheiro|rezende|resende|bastos|coutinho|miranda|maciel|neves|queiroz|sales|salles|coelho|viana|amaral|bezerra|chaves|cordeiro|garcia|leite|macedo|matos|mattos|morais|moraes|nascimento|pacheco|peixoto|prado|rodrigues|sampaio|santana|soares|torres|valente|xavier)\b/i;
+
   function limparNome(raw) {
     if (!raw) return '';
     // Corta na primeira quebra de linha, vírgula, ponto e vírgula, parênteses, barra, rótulos de seção ou "filho(a) de" (preservando sufixo "Filho")
     let primeiraLinha = String(raw).split(/[\r\n,;|()/]+|\bfilh[oa](?:\s*\([oa]\))?\s+de\b|\boutros\s+dados\b|\bdados\s+d[ao]s?\s+(?:partes?|processo)\b/i)[0];
-    // Se houver " e " separando dois nomes completos (ex.: "MARIA DA SILVA e JOÃO DA SILVA"), mantém só o primeiro
-    primeiraLinha = primeiraLinha.split(/\s+[eE]\s+(?:[dD][eE]\s+)?(?=[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿA-ZÀ-ÖØ-Þ]{2,}\s+[A-ZÀ-ÖØ-Þ])/)[0];
+    // Se houver " e " separando dois nomes completos (ex.: "MARIA DA SILVA e JOÃO DA SILVA"), mantém só o primeiro — preservando sobrenomes compostos ("de Souza e Silva Santos")
+    const mSplitE = /\s+[eE]\s+(?:([dD][eE])\s+)?(?=[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿA-ZÀ-ÖØ-Þ]{2,}\s+[A-ZÀ-ÖØ-Þ])/.exec(primeiraLinha);
+    if (mSplitE) {
+      const dirE = primeiraLinha.slice(mSplitE.index + mSplitE[0].length);
+      if (mSplitE[1] || !RE_SOBRENOME_E.test(normalizar(dirE))) {
+        primeiraLinha = primeiraLinha.slice(0, mSplitE.index);
+      }
+    }
     const out = [];
     for (const t of compactar(primeiraLinha).split(' ')) {
       const limpo = normalizar(t).replace(/[^a-z]/g, '');
       if (!limpo) continue;
       if (STOP.has(limpo)) break;
-      out.push(t);
+      out.push(t.replace(/\.$/, ''));
     }
     while (out.length && /^(d[aeo]s?|di|e|nao|sem)$/i.test(normalizar(out[out.length - 1]))) out.pop();
     while (out.length && /^(d[aeo]s?|di|e|nao|sem)$/i.test(normalizar(out[0]))) out.shift();
@@ -153,25 +166,27 @@
     if (partes.length < 2) return '';
     if (contemReservada(nome)) return '';
     // Rejeita trechos narrativos (verbos, pronomes, artigos ou advérbios que nunca fazem parte de nome próprio)
-    if (/\b(?:nao|nunca|jamais|sempre|depois|apos|antes|quando|enquanto|porque|pois|entao|assim|tambem|ainda|apenas|somente|sobre|contra|entre|para|pelo|pela|pelos|pelas|isso|isto|aquilo|ele|ela|eles|elas|dele|dela|deles|delas|lhe|lhes|nos|vos|meu|minha|seu|sua|nosso|nossa|esse|essa|este|esta|aquele|aquela|os|as|um|uma|uns|umas|ao|aos|no|na|nas|num|numa|sabe|sabia|disse|afirmou|relatou|relataram|declarou|contou|informou|negou|confirmou|chorando|gritando|correndo|saiu|sairam|entrou|entrarem|chegou|chegaram|ficou|ficaram|voltou|voltaram|foram|foi|eram|era|estao|estava|estavam|haviam|havia|tinha|tinham|queriam|queria|conheceram|conhecia|morava|residia|trabalhava|levado|levada|posto|saude|vizinha|vizinho|testemunha|delegacia|policia|viatura|fato|fatos|crime|morte|vitima|acusado|reu|autor|autora|amigos|amigo|amiga|infancia|namoro|casa|residencia|pericia|laudo|sentenca|decisao|despacho)\b/i.test(normalizar(nome))) {
+    if (/\b(?:nao|nunca|jamais|sempre|depois|apos|antes|quando|enquanto|porque|pois|entao|assim|tambem|ainda|apenas|somente|sobre|contra|entre|para|pelo|pela|pelos|pelas|isso|isto|aquilo|ele|ela|eles|elas|dele|dela|deles|delas|lhe|lhes|nos|vos|meu|minha|seu|sua|nosso|nossa|esse|essa|este|esta|aquele|aquela|os|as|um|uma|uns|umas|ao|aos|no|na|nas|num|numa|sabe|sabia|disse|afirmou|relatou|relataram|declarou|contou|informou|negou|confirmou|chorando|gritando|correndo|saiu|sairam|entrou|entrarem|chegou|chegaram|ficou|ficaram|voltou|voltaram|foram|foi|eram|era|estao|estava|estavam|haviam|havia|tinha|tinham|queriam|queria|conheceram|conhecia|morava|residia|trabalhava|levado|levada|posto|vizinha|vizinho|testemunha|delegacia|policia|viatura|fato|fatos|crime|morte|vitima|acusado|reu|autor|autora|amigos|amigo|amiga|infancia|namoro|residencia|pericia|laudo|sentenca|decisao|despacho)\b/i.test(normalizar(nome))) {
       return '';
     }
     if (/^(?:o|a)\s+/i.test(normalizar(nome))) return '';
     return titulo(nome);
   }
 
-  // Aceita nomes em CAIXA ALTA, Title Case ou minúsculas quando precedidos de rótulo explícito
-  const PALAVRA_CAP = `[${U}][${L}'’\\-]*`;
-  const PALAVRA_ANY = `[${L}][${L}'’\\-]*`;
-  const NOME_INI_CAP = new RegExp(`^${PALAVRA_CAP}(?:[ \\t\\u00a0]+(?:(?:d[aeo]s?|di|del|van|von)[ \\t\\u00a0]+)?${PALAVRA_CAP}){1,8}`);
-  const NOME_INI_ANY = new RegExp(`^${PALAVRA_ANY}(?:[ \\t\\u00a0]+(?:(?:d[aeo]s?|di|del|van|von)[ \\t\\u00a0]+)?${PALAVRA_ANY}){1,8}`);
-  const NOME_FIL = new RegExp(`^${PALAVRA_CAP}(?:[ \\t\\u00a0]+(?:(?:d[aeo]s?|di|del|van|von|e)[ \\t\\u00a0]+)?${PALAVRA_CAP}){1,12}`);
-  const NOME_FIL_ANY = new RegExp(`^${PALAVRA_ANY}(?:[ \\t\\u00a0]+(?:(?:d[aeo]s?|di|del|van|von|e)[ \\t\\u00a0]+)?${PALAVRA_ANY}){1,12}`);
+  // Aceita nomes em CAIXA ALTA, Title Case ou minúsculas quando precedidos de rótulo explícito (inclui inicial "S." e partículas "de la"/"e")
+  const PALAVRA_CAP = `[${U}](?:[${L}'’\\-]+|\\.)?`;
+  const PALAVRA_ANY = `[${L}](?:[${L}'’\\-]+|\\.)?`;
+  const PART_NOME = `(?:d[aeo]s?(?:[ \\t\\u00a0]+la)?|di|del|van|von|e)`;
+  const NOME_INI_CAP = new RegExp(`^${PALAVRA_CAP}(?:[ \\t\\u00a0]+(?:${PART_NOME}[ \\t\\u00a0]+)?${PALAVRA_CAP}){1,9}`);
+  const NOME_INI_ANY = new RegExp(`^${PALAVRA_ANY}(?:[ \\t\\u00a0]+(?:${PART_NOME}[ \\t\\u00a0]+)?${PALAVRA_ANY}){1,9}`);
+  const NOME_FIL = new RegExp(`^${PALAVRA_CAP}(?:[ \\t\\u00a0]+(?:${PART_NOME}[ \\t\\u00a0]+)?${PALAVRA_CAP}){1,12}`);
+  const NOME_FIL_ANY = new RegExp(`^${PALAVRA_ANY}(?:[ \\t\\u00a0]+(?:${PART_NOME}[ \\t\\u00a0]+)?${PALAVRA_ANY}){1,12}`);
 
   const SEP_FORTE = /^[ \t\r\n]*(?:[:\-–=]|[ \t\u00a0]{2,}|\r?\n)[ \t\r\n]*/;
+  const SEP_FORTE_SP = /^[ \t\r\n]*(?:[:\-–=]|[ \t\u00a0]+|\r?\n)[ \t\r\n]*/;
   const SEP_FRACO = SEP_FORTE;
 
-  const ALVO = '(?:autor[a]?|r[eé]u|r[eé]|executad[oa]|requerid[oa]|requerente|v[ií]tima|indiciad[oa]|acusad[oa]|menor|benefici[aá]ri[oa]|parte|pesquisad[oa]|investigad[oa]|embargante|embargad[oa]|apelante|apelad[oa]|agravante|agravad[oa]|impetrante|impetrad[oa]|paciente|detent[oa]|pres[oa]|perit[oa]|testemunha)';
+  const ALVO = '(?:autor[a]?|r[eé]u|r[eé]|executad[oa]|exequente|requerid[oa]|requerente|reclamante|reclamad[oa]|v[ií]tima|ofendid[oa]|indiciad[oa]|acusad[oa]|denunciad[oa]|querelad[oa]|apenad[oa]|sentenciad[oa]|flagrantead[oa]|menor|benefici[aá]ri[oa]|parte|pesquisad[oa]|investigad[oa]|embargante|embargad[oa]|apelante|apelad[oa]|agravante|agravad[oa]|impetrante|impetrad[oa]|paciente|detent[oa]|pres[oa]|perit[oa]|testemunha)';
   const RE_MAE_FORTE = new RegExp(
     `${LB}(?:nome\\s+(?:da\\s+)?m[aã]e|m[aã]e\\s+d[oa]s?\\s+${ALVO}|genitora|filia[cç][aã]o\\s+materna|ascendente\\s+materna|m[aã]e\\s*\\(genitora\\))${NL}`,
     'gi'
@@ -183,12 +198,12 @@
   );
   const RE_PAI_FRACO = new RegExp(`${LB}pai${NL}`, 'gi');
   const RE_FILIACAO = new RegExp(
-    `${LB}(?:(?:filia[cç][aã]o|genitores)(?=[ \\t\\r\\n]*[:\\-–=]|[ \\t\\u00a0]{2,}|\\r?\\n)|filh[oa](?:\\s*\\([oa]\\))?\\s+de(?=[ \\t\\r\\n]*[:\\-–=]|[ \\t\\u00a0\\r\\n]+))${NL}`,
+    `${LB}(?:(?:filia[cç][aã]o|genitores)(?=[ \\t\\r\\n]*[:\\-–=]|[ \\t\\u00a0]{2,}|\\r?\\n|[ \\t\\u00a0]+[${U}]{2,})|filh[oa](?:\\s*\\([oa]\\))?\\s+de(?=[ \\t\\r\\n]*[:\\-–=]|[ \\t\\u00a0\\r\\n]+))${NL}`,
     'gi'
   );
 
-  const RE_ROTULO_CAMPO_FIL = /^(?:advogad[oa](?:\s+d?[oa]?\s*\w+)?|oab|procurador(?:a)?|defensor(?:a)?|promotor(?:a)?|juiz(?:a)?|classe|assunto|vara|foro|comarca|processo|autor(?:a)?|r[eé]u|parte|v[ií]tima|cpf|cnpj|r\.?g\.?|endere[cç]o|telefone|tel\.?|celular|e-?mail|outros\s+dados|dados\s+d[ao]s?|observa[cç]|data\s+d[ae]|valor\s+da|natureza|mat[eé]ria|origem|seg\.?\s*justi[cç]a)\b|^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ\s]{1,28}\s*:/i;
-  const RE_PLACEHOLDER_FIL = /^(?:(?:pai|m[aã]e|genitor[a]?)\s+)?(?:n[aã]o\s+(?:declarad[oa]|informad[oa]|consta|identificad[oa])|desconhecid[oa]|ignorad[oa]|sem\s+informa[cç][aã]o|ausente|inexistente|em\s+branco|[-–—.]{2,})/i;
+  const RE_ROTULO_CAMPO_FIL = /^(?:advogad[oa](?:\s+d?[oa]?\s*\w+)?|oab|procurador(?:a)?|defensor(?:a)?|promotor(?:a)?|juiz(?:a)?(?:\s+(?:substitut[oa]|do\s+trabalho))?|classe|assunto|vara|foro|comarca|processo|autor(?:a)?|r[eé]u|reclamante|reclamad[oa]|parte|v[ií]tima|cpf|cnpj|r\.?g\.?|endere[cç]o|telefone|tel\.?|celular|e-?mail|naturalidade|escolaridade|cor(?:\s*\/\s*ra[cç]a)?|ra[cç]a|situa[cç][aã]o|grau|local|tipo|carteira|nome\s+social|outros\s+dados|dados\s+d[ao]s?|observa[cç]|data\s+d[ae]|valor\s+da|natureza|mat[eé]ria|origem|seg\.?\s*justi[cç]a)\b|^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ\s]{1,28}\s*:/i;
+  const RE_PLACEHOLDER_FIL = /^(?:(?:pai|m[aã]e|genitor[a]?|pais)\s+)?(?:n[aã]o\s+(?:declarad[oa]|informad[oa]|consta|identificad[oa])|desconhecid[oa]s?|ignorad[oa]s?|falecid[oa]s?|sem\s+informa[cç][aã]o|ausente|inexistente|em\s+branco|[-–—.]{2,})/i;
 
   function acharRotulados(texto, re, sep, permitirMinusculo, saida) {
     re.lastIndex = 0;
@@ -203,10 +218,17 @@
       const resto = texto.slice(ini, ini + 180);
       const s = resto.match(sep);
       if (!s) continue;
-      // Evita capturar "Mãe de fulano" quando o regex fraco ("Mãe") bate antes de "de" sem dois-pontos
-      const aposSep = resto.slice(s[0].length);
-      if (/[:\-–=]/.test(s[0]) && /\r?\n/.test(s[0]) && RE_ROTULO_CAMPO_FIL.test(aposSep)) continue;
-      if (!permitirMinusculo && /^(?:d[oa]s?|de)\b/i.test(aposSep)) continue;
+      // Evita capturar rótulo de outro campo quando o campo atual veio vazio em nova linha (com ou sem ":")
+      let aposSep = resto.slice(s[0].length);
+      if (/\r?\n/.test(s[0]) && RE_ROTULO_CAMPO_FIL.test(aposSep)) continue;
+      if (/^(?:d[oa]s?|de)\b/i.test(aposSep) && (!permitirMinusculo || !/[:\-–=]/.test(s[0]))) continue;
+      // Suporta nomes em CAIXA ALTA quebrados em 2 linhas (ex.: "MARIA\nAPARECIDA DA SILVA") sem engolir rótulos/placeholders
+      const mQuebraCaps = /^([A-ZÀ-ÖØ-Þ'’-]{2,}(?:[ \t]+[A-ZÀ-ÖØ-Þ'’-]{1,}){0,2})[ \t]*\r?\n[ \t]*([A-ZÀ-ÖØ-Þ'’-]{2,}(?:[ \t]+[A-ZÀ-ÖØ-Þ'’-]{1,}){0,5})/.exec(aposSep);
+      if (mQuebraCaps && !RE_ROTULO_CAMPO_FIL.test(mQuebraCaps[2]) && !RE_PLACEHOLDER_FIL.test(mQuebraCaps[1]) && !RE_PLACEHOLDER_FIL.test(mQuebraCaps[2])) {
+        const comb = `${mQuebraCaps[1]} ${mQuebraCaps[2]}`;
+        const nLin1 = limparNome(mQuebraCaps[1]);
+        if (!nLin1) aposSep = comb + aposSep.slice(mQuebraCaps[0].length);
+      }
       const nm = aposSep.match(permitirMinusculo ? NOME_INI_ANY : NOME_INI_CAP);
       if (!nm) continue;
       const nome = limparNome(nm[0]);
@@ -214,7 +236,7 @@
     }
   }
 
-  const RE_CORTE_FIL = new RegExp(`[;()\\.]+|,(?!\\s*[eE]\\s+(?:[dD][eE]\\s+)?[${L}])`);
+  const RE_CORTE_FIL = new RegExp(`[;()]+|(?<!\\b[${L}])\\.+|,(?!\\s*[eE]\\s+(?:[dD][eE]\\s+)?[${L}])`);
   const RE_SEP_E_DE_FIL = new RegExp(`(?:,?\\s+)[eE]\\s+[dD][eE]\\s+(?=[${L}][${L}'’\\-]*[ \\t\\u00a0]+(?:(?:d[aeo]s?|di|del|van|von)[ \\t\\u00a0]+)?[${L}])`, 'g');
   const RE_SEP_E_FIL_G = new RegExp(`(?:,?\\s+)[eE]\\s+(?:[dD][eE]\\s+)?(?=[${L}][${L}'’\\-]*[ \\t\\u00a0]+(?:(?:d[aeo]s?|di|del|van|von)[ \\t\\u00a0]+)?[${L}])`, 'g');
 
@@ -241,12 +263,10 @@
   }
 
   function separarPaiEMae(bloco, ehProsa) {
-    // Formatos comuns:
-    // 1. Prosa de sentença/denúncia: "filho de Maria Lucia Angelo dos Santos e Elson Cordeiro dos Santos, portador..."
-    // 2. Cabeçalho: "Filiação: JOAO DA SILVA e MARIA DA SILVA" ou "JOAO DA SILVA / MARIA DA SILVA"
-    // 3. Duas linhas seguidas abaixo de "Filiação:"
+    // Remove anotações parentéticas comuns entre os nomes dos pais (ex.: "(falecido)", "(in memoriam)") antes do corte em "("
+    const blocoLimpo = String(bloco || '').replace(/\(\s*(?:falecid[oa]s?|in\s+memoriam|ausente|ignorad[oa]|desconhecid[oa])\s*\)/gi, ' ');
     if (ehProsa) {
-      const plano = compactar(String(bloco || '').slice(0, 180));
+      const plano = compactar(blocoLimpo.slice(0, 180));
       const trecho = plano.split(RE_CORTE_FIL)[0].trim();
       const parE = dividirPorEFil(trecho);
       if (parE) return parE;
@@ -256,7 +276,7 @@
       }
       return [trecho];
     }
-    const linhas = String(bloco).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const linhas = blocoLimpo.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     let l0 = linhas[0] || '';
     if (!l0 || RE_ROTULO_CAMPO_FIL.test(l0)) return [];
     let uniu = false;
@@ -285,7 +305,7 @@
   function ehProvavelNomeFeminino(nome) {
     const primeiro = normalizar((nome || '').split(' ')[0]);
     if (!primeiro) return false;
-    if (/^(?:maria|ana|francisca|antonia|adriana|juliana|marcia|fernanda|patricia|aline|sandra|camila|amanda|bruna|jessica|leticia|julia|luciana|vanessa|mariana|gabriela|vera|sonia|rita|tereza|terezinha|raimunda|luzia|helena|aparecida|josefa|rosangela|cristiane|simone|debora|eliane|sueli|solange|valeria|regina|claudia|silvia|fatima|conceicao|lourdes|ines|beatriz|carolina|daniela|edna|elza|flavia|geovana|ivone|joana|karina|larissa|lais|lilian|luana|lucia|madalena|marli|marta|michelle|monica|natalia|neusa|nilza|olga|paula|priscila|raquel|renata|roberta|rosa|rosana|rose|roseli|ruth|sabrina|sebastiana|selma|severina|shirley|silvana|sofia|suelen|suzana|tatiana|telma|valdirene|vania|viviane|zelia|alice|denise|marlene|irene|thais|tais|nicole|kelly|ester|esther|nair|nadir|odete|neide|elizabete|elisabete|eunice|gisele|giselle|cibele|josiane|luciane|caroline|michele|yasmin|ingrid|miriam|carmen|isabel|jaqueline|janete|salete|marinete|ivete|cleide|alessandra|andrea|andreia|angela|angelica|bianca|carla|celia|cintia|clara|clarice|daiane|daniele|elaine|elena|elisangela|erica|fabiana|fabiane|gabrielle|graziele|heloisa|isabela|isabele|ivani|joice|joyce|karen|katia|leila|liliane|lorena|lurdes|marcela|margarete|marilene|marinalva|marisa|maristela|mayara|melissa|milena|mirian|nadia|naomi|nayara|noemi|noemia|paloma|pamela|poliana|rafaela|rebeca|rosane|rosilene|samara|sheila|simoni|stela|stephanie|suellen|taina|tamara|tamires|tania|tatiane|thaina|thalita|valdira|valquiria|vanda|veronica|vitoria|vivian|yara)$/.test(primeiro)) {
+    if (/^(?:maria|ana|francisca|antonia|adriana|juliana|marcia|fernanda|patricia|aline|sandra|camila|amanda|bruna|jessica|leticia|julia|luciana|vanessa|mariana|gabriela|vera|sonia|rita|tereza|terezinha|raimunda|luzia|helena|aparecida|josefa|rosangela|cristiane|simone|debora|eliane|sueli|solange|valeria|regina|claudia|silvia|fatima|conceicao|lourdes|ines|beatriz|carolina|daniela|edna|elza|flavia|geovana|ivone|joana|karina|larissa|lais|lilian|luana|lucia|madalena|marli|marta|michelle|monica|natalia|neusa|nilza|olga|paula|priscila|raquel|renata|roberta|rosa|rosana|rose|roseli|ruth|rute|sabrina|sebastiana|selma|severina|shirley|silvana|sofia|suelen|suzana|tatiana|telma|valdirene|vania|viviane|zelia|alice|denise|marlene|irene|thais|tais|nicole|kelly|ester|esther|nair|nadir|odete|neide|elizabete|elisabete|elisabeth|elizabeth|eunice|gisele|giselle|cibele|josiane|luciane|caroline|michele|yasmin|ingrid|miriam|carmen|isabel|izabel|ellen|helen|kellen|hellen|jennifer|iris|doris|dolores|mercedes|leonor|guiomar|socorro|consuelo|rosario|marisol|mabel|jaqueline|janete|salete|marinete|ivete|cleide|alessandra|andrea|andreia|angela|angelica|bianca|carla|celia|cintia|clara|clarice|daiane|daniele|elaine|elena|elisangela|erica|fabiana|fabiane|gabrielle|graziele|heloisa|isabela|isabele|ivani|joice|joyce|karen|katia|leila|liliane|lorena|lurdes|marcela|margarete|marilene|marinalva|marisa|maristela|mayara|melissa|milena|mirian|nadia|naomi|nayara|noemi|noemia|paloma|pamela|poliana|rafaela|rebeca|rosane|rosilene|samara|sheila|simoni|stela|stephanie|stephany|stefany|suellen|taina|tamara|tamires|tania|tatiane|thaina|thalita|valdira|valquiria|vanda|veronica|vitoria|vivian|yara)$/.test(primeiro)) {
       return true;
     }
     if (/(?:ene|iane|iele|ete|ice|ise|ilde|eide|aine|ane|ele|elle|ine|one)$/.test(primeiro) && !/^(?:rene|benedito|felipe|jorge|henrique|guilherme|vicente|dante|andre|alexandre|wallace|jonas)$/.test(primeiro)) {
@@ -309,7 +329,7 @@
       const restoBruto = texto.slice(ini, ini + 220);
       const resto = ehProsa
         ? restoBruto.replace(/^[ \t\r\n]*[:\-–=]?[ \t\r\n]*/, '')
-        : restoBruto.replace(SEP_FORTE, '');
+        : restoBruto.replace(SEP_FORTE_SP, '');
       const c = contexto(texto, m.index);
 
       // Caso 1: "Filiação: Pai: JOÃO DA SILVA Mãe: MARIA DA SILVA" (só pula se houver separador de rótulo, não "Pai desconhecido e Maria...")
@@ -351,31 +371,32 @@
   }
 
   // ---------- endereços ----------
-  const TIPO_VIA = '(?:rua|r\\.|av\\.?|avenida|alameda|al\\.|pra[cç]a|p[cç]a\\.?|rodovia|rod\\.|estrada|travessa|tv\\.|beco|viela)';
-  const NAO_RUA_FORENSE = '(?!r\\.\\s*(?:art\\.?|artigo|lei|decreto|resolu[cç][aã]o|s[uú]mula|provimento|instru[cç][aã]o|par[aá]grafo|inciso|caput|al[ií]nea|decis[aã]o|despacho|senten[cç]a|ac[oó]rd[aã]o|liminar|ju[ií]zo|parecer|manifesta[cç][aã]o|of[ií]cio|mandado|certid[aã]o|peti[cç][aã]o|ato|comando|pronunciamento|termo|julgado|laudo|per[ií]cia|den[uú]ncia|queixa|recurso|agravo|apela[cç][aã]o|embargos|promo[cç][aã]o|cota|voto|relat[oó]rio|portaria|edital|alvar[aá]|guia|auto|pe[cç]a|acordo|ata|inqu[ée]rito|boletim|representa[cç][aã]o|requerimento|pedido|medida|ordem|determina[cç][aã]o)(?![A-Za-zÀ-ÖØ-öø-ÿ])|al\\.\\s*(?:["\'«]?[a-z]["\'»]?(?=[\\s,;.)]|$)))';
+  const TIPO_VIA = '(?:rua|r\\.|av\\.?|avenida|alameda|al\\.|pra[cç]a|p[cç]a\\.?|rodovia|rod\\.|estrada|estr\\.|est\\.|travessa|trav\\.|tv\\.|beco|viela|servid[aã]o|largo|ladeira|passagem|ramal|s[ií]tio|ch[aá]cara|fazenda|condom[ií]nio|cond\\.|qd\\.|lt\\.|sqs|sqn|shis|qnm|qnn|qnl|cln|smas|(?:lote|quadra|conjunto|linha|setor)(?=\\s+(?:[0-9]|n[ºo°.]|[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,})))';
+  const NAO_RUA_FORENSE = '(?!r\\.\\s*(?:art\\.?|artigo|lei|decreto|resolu[cç][aã]o|s[uú]mula|provimento|instru[cç][aã]o|par[aá]grafo|inciso|caput|al[ií]nea|decis[aã]o|despacho|senten[cç]a|ac[oó]rd[aã]o|liminar|ju[ií]zo|parecer|manifesta[cç][aã]o|of[ií]cio|mandado|certid[aã]o|peti[cç][aã]o|ato|comando|pronunciamento|termo|julgado|laudo|per[ií]cia|den[uú]ncia|queixa|recurso|agravo|apela[cç][aã]o|embargos|promo[cç][aã]o|cota|voto|relat[oó]rio|portaria|edital|alvar[aá]|guia|auto|pe[cç]a|acordo|ata|inqu[ée]rito|boletim|representa[cç][aã]o|requerimento|pedido|medida|ordem|determina[cç][aã]o|entendimento|posicionamento|conclus[aã]o|fundamenta[cç][aã]o|dispositivo|condena[cç][aã]o|absolvi[cç][aã]o|pleito|narrativa|defesa|contesta[cç][aã]o|inicial|reclama[cç][aã]o|resposta|impugna[cç][aã]o|r[ée]plica|audi[êe]ncia|aresto)(?![A-Za-zÀ-ÖØ-öø-ÿ])|al\\.\\s*(?:["\'«]?[a-z]["\'»]?|[IVX]{1,4})(?=[\\s,;.)]|$)|est\\.\\s*(?:civ(?:il)?|civil|da|do|de)\\b|conjunto\\s+(?:probat[oó]rio|f[aá]tico|de\\s+provas)|linha\\s+(?:de\\s+(?:defesa|racioc[ií]nio|argumenta|corte|tempo)|telef[oô]nica)|setor\\s+(?:de\\s+(?:protocolo|atendimento|audi|triagem|expedi|arquiv)|jur[ií]dico|p[uú]blico|privado)|lote\\s+de\\s+(?:processos|documentos|anexos))';
   const RE_END_RUA = new RegExp(`${LB}${NAO_RUA_FORENSE}${TIPO_VIA}\\s+(?=[${L}0-9])`, 'gi');
   const RE_END_PREFIXO = new RegExp(
     `${LB}(?:residente\\s+(?:e\\s+domiciliad[oa]s?\\s+)?(?:n[ao]|em|[àa])|domiciliad[oa]s?\\s+(?:n[ao]|em|[àa])|resid[eê]ncia|endere[cç]o(?:\\s+(?:residencial|profissional|atualizado|completo))?|domic[ií]lio|logradouro|com\\s+endere[cç]o\\s+(?:n[ao]|em|[àa]))${NL}`,
     'gi'
   );
   const COMECA_COM_VIA = new RegExp(
-    `^(?:${TIPO_VIA.slice(3, -1)}|condom[ií]nio|loteamento|s[ií]tio|ch[aá]cara|fazenda|quadra|jardim|vila|parque|conjunto|residencial)(?![${L}])`,
+    `^(?:rua|r\\.|av\\.?|avenida|alameda|al\\.|pra[cç]a|p[cç]a\\.?|rodovia|rod\\.|estrada|estr\\.|est\\.|travessa|trav\\.|tv\\.|beco|viela|servid[aã]o|largo|ladeira|passagem|ramal|linha|setor|lote|lt\\.|condom[ií]nio|cond\\.|loteamento|s[ií]tio|ch[aá]cara|fazenda|quadra|qd\\.|jardim|vila|parque|conjunto|residencial|sqs|sqn|shis|qnm|qnn|qnl|cln|smas)(?![${L}])`,
     'i'
   );
   const ABREV = new Set([
     'av', 'r', 'dr', 'dra', 'sr', 'sra', 'al', 'pca', 'rod', 'tv', 'n', 'no', 'apto', 'ap', 'bl', 'cj', 'jd',
     'vl', 'pq', 'prof', 'profa', 'cel', 'cap', 'eng', 'gen', 'dep', 'des', 'mal', 'sta', 'sto', 's', 'cond',
     'res', 'lt', 'qd', 'km', 'esq', 'pres', 'brig', 'sen', 'gov', 'ver', 'cons', 'maj', 'gal', 'alm', 'ten',
-    'sgt', 'pref', 'min', 'conj', 'trav', 'est'
+    'sgt', 'pref', 'min', 'conj', 'trav', 'est', 'jorn', 'card', 'mons', 'emb', 'edif', 'edf', 'estr', 'lot',
+    'chac', 'sit', 'faz', 'serv', 'larg', 'compl', 'dist', 'visc', 'marq', 'nsa'
   ]);
   const RE_CORTE_END = new RegExp(
-    `(?:\\s*[-–,]\\s*e\\s*,?\\s*l[aá]\\s+sendo|\\s+(?:em|no\\s+dia)\\s+\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?|\\s+[àa]s\\s+\\d{1,2}[:h]\\d{0,2}|\\s+(?:fui\\s+informad[oa]|encontrei|dilig[eê]ncia|certifico|oficial\\s+de\\s+justi[cç]a|compareci|dirigi-?me|constatei|verifiquei|intimei|citei|penhorei|deixei\\s+de|juiz(?:a|\\(a\\))?\\s+de\\s+direito|juiz\\(a\\)|magistrad[oa](?:\\(a\\))?|promotor(?:a|\\(a\\))?\\s+de\\s+justi[cç]a|defensor(?:a|\\(a\\))?\\s+p[úu]blic[oa]|dr\\.?\\(a\\)\\.?|vistos|trata-se|cuida-se|intime-se|cite-se|oficie-se|expe[cç]a-se|cumpra-se|publique-se|registre-se|decis[aã]o|senten[cç]a|despacho|certid[aã]o|relat[oó]rio|oab(?:\\/[a-z]{2})?)(?![${L}])|\\s*\\(?\\s*fls?\\.?\\s*\\d|\\s+data\\s+de\\s+nascimento\\s*:?|\\s(?:CPF|RG|CNPJ|telefone|tel\\.?|celular|e-?mail|nascid[oa]|filh[oa]|portador[a]?|inscrit[oa]|brasileir[oa]|casad[oa]|solteir[oa]|profiss[aã]o|doravante|onde|pelo|pela|vem|requer|propor|ora|para\\s+(?:fins|que|se|efeito|cumprimento|constar)|que)(?![${L}])|\\s(?:nome|m[aã]e|pai|filia[cç][aã]o|nascimento|sexo|estado\\s+civil|profiss[aã]o|rg|cpf|telefone|tel|e-?mail|juiz(?:a|\\(a\\))?|desembargador(?:a|\\(a\\))?|advogad[oa]|autor|r[eé]u|indiciad[oa]|acusad[oa]|requerid[oa]|v[ií]tima|testemunha|processo|classe|assunto|documento\\s+de\\s+origem)\\s*:)`,
+    `(?:\\s*[-–,]\\s*e\\s*,?\\s*l[aá]\\s+sendo|\\s+(?:em|no\\s+dia)\\s+\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?|\\s+[àa]s\\s+\\d{1,2}[:h]\\d{0,2}|\\s+por\\s+volta\\s+das\\s+\\d{1,2}h|\\s+com\\s+\\d+\\s+indiv[ií]duos?(?![${L}])|\\s+(?:fui\\s+informad[oa]|encontrei|dilig[eê]ncia|certifico|oficial\\s+de\\s+justi[cç]a|compareci|dirigi-?me|constatei|verifiquei|intimei|citei|penhorei|deixei\\s+de|juiz(?:a|\\(a\\))?\\s+de\\s+direito|juiz\\(a\\)|magistrad[oa](?:\\(a\\))?|promotor(?:a|\\(a\\))?\\s+de\\s+justi[cç]a|defensor(?:a|\\(a\\))?\\s+p[úu]blic[oa]|dr\\.?\\(a\\)\\.?|vistos|trata-se|cuida-se|intime-se|cite-se|oficie-se|expe[cç]a-se|cumpra-se|publique-se|registre-se|decis[aã]o|senten[cç]a|despacho|certid[aã]o|relat[oó]rio|oab(?:\\/[a-z]{2})?)(?![${L}])|\\s*\\(?\\s*fls?\\.?\\s*\\d|\\s+data\\s+de\\s+nascimento\\s*:?|\\s(?:CPF|RG|CNPJ|telefone|tel\\.?|celular|e-?mail|nascid[oa]|filh[oa]|portador[a]?|inscrit[oa]|brasileir[oa]|casad[oa]|solteir[oa]|profiss[aã]o|doravante|onde|pelo|pela|vem|requer|propor|ora|para\\s+(?:fins|que|se|efeito|cumprimento|constar)|que)(?![${L}])|\\s(?:nome|m[aã]e|pai|filia[cç][aã]o|nascimento|sexo|estado\\s+civil|profiss[aã]o|rg|cpf|telefone|tel|e-?mail|juiz(?:a|\\(a\\))?|desembargador(?:a|\\(a\\))?|advogad[oa]|autor|r[eé]u|indiciad[oa]|acusad[oa]|requerid[oa]|v[ií]tima|testemunha|processo|classe|assunto|documento\\s+de\\s+origem)\\s*:)`,
     'i'
   );
   const RE_UF_FIM_END = new RegExp(`([${L}]{3,}(?:\\s*[-–\\/]\\s*|,\\s*)(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO))(?:,\\s*Brasil)?(?=$|[\\s,.;:)\\]])`, 'g');
   const RE_FIM_FRASE_END = new RegExp(`([${L}]+)\\.\\s+(?=[${U}])`, 'g');
   const RE_TRES_LETRAS = new RegExp(`[${L}]{3}`);
-  const RESERV_END = ['forum', 'cartorio', 'vara', 'juizo', 'tribunal', 'comarca', 'joao mendes', 'abraao ribeiro', 'delegacia', 'distrito policial', 'presidio', 'penitenciaria', 'centro de detencao', 'cdp', 'fundacao casa', 'ministerio publico', 'defensoria publica', 'escritorio de advocacia', 'palacio da justica', 'complexo judiciario', 'juizado especial', 'promotoria de justica', 'procuradoria', 'policia civil', 'policia militar', 'policia federal', 'batalhao', 'plantao policial', 'seccional', 'cadeia publica', 'casa de custodia', 'complexo penitenciario', 'unidade prisional', 'advogados associados', 'sociedade de advogados', 'cidade judiciaria', 'decisao', 'sentenca', 'despacho', 'acordao', 'liminar', 'tutela', 'fls', 'autos', 'proferido', 'julgado', 'oficio', 'mandado', 'certidao', 'peticao', 'manifestacao', 'parecer', 'denuncia', 'intimacao', 'citacao', 'penhora', 'embargos', 'recurso', 'apelacao', 'agravo', 'constituicao federal', 'codigo penal', 'codigo de processo', 'inciso', 'alinea'];
+  const RESERV_END = ['forum', 'foro', 'cartorio', 'vara', 'juizo', 'tribunal', 'tribunal regional', 'justica do trabalho', 'trt', 'oab', 'advocacia', 'comarca', 'joao mendes', 'abraao ribeiro', 'delegacia', 'distrito policial', 'presidio', 'penitenciaria', 'centro de detencao', 'cdp', 'fundacao casa', 'ministerio publico', 'defensoria publica', 'escritorio de advocacia', 'palacio da justica', 'complexo judiciario', 'juizado especial', 'promotoria de justica', 'procuradoria', 'policia civil', 'policia militar', 'policia federal', 'batalhao', 'plantao policial', 'seccional', 'cadeia publica', 'casa de custodia', 'complexo penitenciario', 'unidade prisional', 'advogados associados', 'sociedade de advogados', 'cidade judiciaria', 'decisao', 'sentenca', 'despacho', 'acordao', 'liminar', 'tutela', 'fls', 'autos', 'proferido', 'julgado', 'oficio', 'mandado', 'certidao', 'peticao', 'manifestacao', 'parecer', 'denuncia', 'intimacao', 'citacao', 'penhora', 'embargos', 'recurso', 'apelacao', 'agravo', 'constituicao federal', 'codigo penal', 'codigo de processo', 'inciso', 'alinea'];
 
   function cortarEndereco(s) {
     let t = s;
@@ -442,9 +463,9 @@
     if (!substituiu) saida.push(item);
   }
 
-  const RE_CTX_CAB_INST = /(?:poder\s+judiciario|tribunal\s+de\s+justica|comarca\s+de\s+(?:[a-z]+\s+){0,2}[a-z]+|forum\b|foro\b|juizado\s+especial|vara\s+(?:criminal|civel|unica|federal|da\s+familia|da\s+fazenda|do\s+trabalho|de\s+violencia\s+domestica|de\s+execuc|do\s+juri)|secretaria\s+da\s+vara|cartorio\s+da\s+vara|sede\s+do\s+juizo|sala\s+de\s+audiencias|balcao\s+virtual|atendimento\s+ao\s+publico|horario\s+de\s+atendimento|promotoria\s+de\s+justica|defensoria\s+publica|delegacia\s+de\s+policia|policia\s+(?:civil|militar|federal))/i;
+  const RE_CTX_CAB_INST = /(?:poder\s+judiciario|tribunal\s+de\s+justica|tribunal\s+regional\s+(?:federal|do\s+trabalho|eleitoral)|justica\s+(?:federal|do\s+trabalho|eleitoral)|comarca\s+de\s+(?:[a-z]+\s+){0,2}[a-z]+|forum\b|foro\b|juizado\s+especial|vara\s+(?:criminal|civel|unica|federal|da\s+familia|da\s+fazenda|do\s+trabalho|de\s+violencia\s+domestica|de\s+execuc|do\s+juri)|secretaria\s+da\s+vara|cartorio\s+da\s+vara|sede\s+do\s+juizo|sala\s+de\s+audiencias|balcao\s+virtual|atendimento\s+ao\s+publico|horario\s+de\s+atendimento|ministerio\s+publico|promotoria\s+de\s+justica|procuradoria(?:\s+(?:geral|da\s+republica|do\s+estado|municipal))?|defensoria\s+publica|delegacia\s+de\s+policia|policia\s+(?:civil|militar|federal)|escritorio\s+de\s+advocacia|advogados\s+associados|sociedade\s+de\s+advogados|oab\/[a-z]{2})/i;
   const RE_CTX_CAB_INST_G = new RegExp(RE_CTX_CAB_INST.source, 'gi');
-  const RE_CTX_PESSOAL_END = /\b(?:residente|domiciliad[oa]|cpf|r\.?g\.?|filh[oa]\s+de|nascid[oa]|acusad[oa]|indiciad[oa]|noticiad[oa]|declarando|reu|re\b|autor\s+do\s+fato|requerid[oa]|investigad[oa]|vitima)\b/i;
+  const RE_CTX_PESSOAL_END = /\b(?:residente|domiciliad[oa]|cpf|r\.?g\.?|filh[oa]\s+de|nascid[oa]|acusad[oa]|indiciad[oa]|noticiad[oa]|declarando|reu|re\b|autor\s+do\s+fato|requerid[oa]|reclamante|investigad[oa]|vitima)\b/i;
 
   function ehCabecalhoInstitucionalAntes(texto, idx, janela) {
     const win = janela || 110;
@@ -462,6 +483,8 @@
     let m;
     RE_END_PREFIXO.lastIndex = 0;
     while ((m = RE_END_PREFIXO.exec(texto))) {
+      // Bloqueia "Endereço:/Logradouro:" dentro de cabeçalho institucional (Fórum/Vara/Escritório), mas nunca "residente/domiciliado"
+      if (/^(?:endere[cç]o|logradouro|domic[ií]lio|resid[eê]ncia)/i.test(m[0]) && ehCabecalhoInstitucionalAntes(texto, m.index, 220)) continue;
       const ini = m.index + m[0].length;
       const resto = texto.slice(ini, ini + 260).replace(/^[ \t\r\n]*[:\-–=,]?[ \t\r\n]*/, '');
       const end = limparEndereco(resto);
@@ -471,7 +494,7 @@
     }
     RE_END_RUA.lastIndex = 0;
     while ((m = RE_END_RUA.exec(texto))) {
-      if (ehCabecalhoInstitucionalAntes(texto, m.index)) continue;
+      if (ehCabecalhoInstitucionalAntes(texto, m.index, 200)) continue;
       const end = limparEndereco(texto.slice(m.index, m.index + 260));
       if (end) {
         adicionarEndUnico(saida, { v: end, ctx: contexto(texto, m.index) });
@@ -481,9 +504,9 @@
   }
 
   // ---------- demais campos ----------
-  const RE_CPF_FMT = /(?<!\d)\d{3}\.\d{3}\.\d{3}-\d{2}(?!\d)/g;
+  const RE_CPF_FMT = /(?<!\d)\d{3}\.\d{3}\.\d{3}\s*-\s*\d{2}(?!\d)/g;
   const RE_CPF_CTX = new RegExp(
-    `${LB}(?:CPF(?:\\s*\\/\\s*(?:MF|CNPJ))?|C\\.P\\.F\\.?|CIC)\\s*(?:n\\.?[ºo°]?\\.?|sob\\s+o\\s+n\\.?[ºo°]?\\.?)?\\s*[:.\\-]?\\s*(\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2})(?!\\d)`,
+    `${LB}(?:CPF(?:\\s*\\/\\s*(?:MF|ME|RFB|CNPJ))?|C\\.P\\.F\\.?|CIC)\\s*(?:(?:sob\\s+(?:o\\s+)?)?n\\.?[ºo°]?\\.?|n[úu]mero)?\\s*[:.\\-]?\\s*(\\d{3}\\.?\\d{3}\\.?\\d{3}\\s*-?\\s*\\d{2})(?!\\d)`,
     'gi'
   );
   // CPFs parcialmente ocultos/mascarados (ex.: 144.***.***-**, ***.456.789-**, 144.XXX.XXX-XX, ***.***.789-09)
@@ -493,31 +516,48 @@
     'g'
   );
   const RE_CPF_PARCIAL_CTX = new RegExp(
-    `${LB}(?:CPF(?:\\s*\\/\\s*(?:MF|CNPJ))?|C\\.P\\.F\\.?|CIC)\\s*(?:n\\.?[ºo°]?\\.?|sob\\s+o\\s+n\\.?[ºo°]?\\.?)?\\s*[:.\\-]?\\s*(${DIG_OR_MASC}{3})\\.?(${DIG_OR_MASC}{3})\\.?(${DIG_OR_MASC}{3})-?(${DIG_OR_MASC}{2})(?![0-9A-Za-z])`,
+    `${LB}(?:CPF(?:\\s*\\/\\s*(?:MF|ME|RFB|CNPJ))?|C\\.P\\.F\\.?|CIC)\\s*(?:(?:sob\\s+(?:o\\s+)?)?n\\.?[ºo°]?\\.?|n[úu]mero)?\\s*[:.\\-]?\\s*(${DIG_OR_MASC}{3})\\.?(${DIG_OR_MASC}{3})\\.?(${DIG_OR_MASC}{3})-?(${DIG_OR_MASC}{2})(?![0-9A-Za-z])`,
     'gi'
   );
+  const RE_ASSIN_CPF = /(?:assinad[oa]\s+(?:eletronicamente|digitalmente)\s+por|certificado\s+digital|icp-?brasil|juiz(?:a)?\s+(?:de\s+direito|federal|do\s+trabalho|substitut[oa])|desembargador(?:a)?|magistrad[oa]|promotor(?:a)?\s+de\s+justi[cç]a|delegad[oa]\s+de\s+pol[ií]cia|advogad[oa]|oab\/[a-z]{2})/i;
+  const RE_ASSIN_CPF_G = new RegExp(RE_ASSIN_CPF.source, 'gi');
+  const RE_PESSOAL_CPF = /\b(?:r[ée]u|r[ée]\b|acusad[oa]|indiciad[oa]|requerid[oa]|reclamante|reclamad[oa]|autor[a]?|executad[oa]|investigad[oa]|v[ií]tima|pesquisad[oa]|parte|filh[oa]\s+de|nascid[oa]|residente)\b/i;
+  function ehCpfDeAssinatura(texto, idx) {
+    const antes = normalizar(texto.slice(Math.max(0, idx - 110), idx));
+    if (!RE_ASSIN_CPF.test(antes)) return false;
+    RE_ASSIN_CPF_G.lastIndex = 0;
+    let ult = null, mA;
+    while ((mA = RE_ASSIN_CPF_G.exec(antes))) ult = mA;
+    const cauda = ult ? antes.slice(ult.index + ult[0].length) : antes;
+    return !RE_PESSOAL_CPF.test(cauda);
+  }
 
   function normalizarCpfParcial(p1, p2, p3, p4) {
     const bruto = `${p1}.${p2}.${p3}-${p4}`.replace(/[•#Xx]/g, '*');
     const digsVis = digitos(bruto);
     const qtdDigitos = digsVis.length;
     const qtdMascaras = (bruto.match(/\*/g) || []).length;
-    // Exige pelo menos 1 máscara '*' (senão é CPF completo), >= 2 dígitos visíveis e rejeita sequências zeradas/repetidas
+    // Exige pelo menos 1 máscara '*' (senão é CPF completo), >= 2 dígitos visíveis e rejeita placeholders óbvios (000..., 111..., 123.***.***-**)
     if (qtdMascaras < 1 || qtdDigitos < 2) return '';
-    if (/^0+$/.test(digsVis) || (qtdDigitos >= 6 && /^(\d)\1+$/.test(digsVis))) return '';
+    if (/^0+$/.test(digsVis) || /^(\d)\1+$/.test(digsVis)) return '';
+    if (/^123\.\*{3}\.\*{3}-\*{2}$/.test(bruto) || (/^000\./.test(bruto) && qtdDigitos <= 5)) return '';
     return bruto;
   }
-  const RE_CNPJ_FMT = /(?<!\d)\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}(?!\d)/g;
-  const RE_CNPJ_CTX = new RegExp(`${LB}CNPJ(?:\\/MF)?\\s*(?:n\\.?[ºo°]?\\.?)?\\s*[:.\\-]?\\s*(\\d{14})(?!\\d)`, 'gi');
+  const RE_CNPJ_FMT = /(?<!\d)\d{2}\.\d{3}\.\d{3}\/\d{4}\s*-\s*\d{2}(?!\d)/g;
+  const RE_CNPJ_CTX = new RegExp(`${LB}(?:CNPJ(?:\\s*\\/\\s*(?:MF|ME|RFB))?|C\\.N\\.P\\.J\\.?|CGC)\\s*(?:(?:sob\\s+(?:o\\s+)?)?n\\.?[ºo°]?\\.?|n[úu]mero)?\\s*[:.\\-]?\\s*(\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}\\s*-?\\s*\\d{2})(?!\\d)`, 'gi');
   const DDDS_VALIDOS = new Set(['11','12','13','14','15','16','17','18','19','21','22','24','27','28','31','32','33','34','35','37','38','41','42','43','44','45','46','47','48','49','51','53','54','55','61','62','63','64','65','66','67','68','69','71','73','74','75','77','79','81','82','83','84','85','86','87','88','89','91','92','93','94','95','96','97','98','99']);
   const UFS_BR = new Set(['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO']);
-  const RE_RG = new RegExp(`${LB}(?:R\\.?G\\.?|Identidade|C[ée]dula\\s+de\\s+Identidade)\\s*(?:(?:sob\\s+o\\s+)?n\\.?[ºo°]?\\.?)?\\s*(?:\\((?:SSP|IFP|DETRAN|SESP|SDS|IGP|ITEP|II|PC|DIC|DGPC|PTC|SEJUSP|SSPC|POLITEC)(?:[\\s\\/-]?[A-Z]{2})?\\)\\s*)?[:.\\-]?\\s*(?:(?:SSP|IFP|DETRAN|SESP|SDS|IGP|ITEP|II|PC|DIC|DGPC|PTC|SEJUSP|SSPC|POLITEC)(?:[\\s\\/-]?[A-Z]{2})?\\s*[:.\\-]?\\s*)?((?:[A-Z]{2}[-\\s/])?[\\d.\\-Xx]{6,14})(?![\\dXx])`, 'gi');
-  const RE_EMAIL = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?:\.[a-z]{2,12}(?![a-z])|\.[A-Z]{2,12}(?![A-Za-z]))/g;
+  const ORGAOS_RG = '(?:SSPDS|SESPDS|SSP|IFPRJ|IFP|DETRAN|SESP|SDS|IGP|ITEP|IIRGD|IIPR|II|PCMG|PC|DIC|DGPC|PTC|SEJUSP|SSPC|POLITEC)';
+  const RE_RG = new RegExp(`${LB}(?:R\\.?G\\.?|Registro\\s+Geral(?!\\s+de\\s+Im[oó]veis)|Identidade|C[ée]dula\\s+de\\s+Identidade)[ \\t]*(?:(?:sob\\s+(?:o\\s+)?)?n\\.?[ºo°]?\\.?|n[úu]mero)?[ \\t]*(?:\\(${ORGAOS_RG}(?:[ \\t\\/-]?[A-Z]{2})?\\)[ \\t]*)?[:.\\-]?[ \\t]*(?:\\r?\\n[ \\t]*)?(?:(${ORGAOS_RG})(?:[ \\t\\/-]?[A-Z]{2})?[ \\t]*[:.\\-]?[ \\t]*)?((?:[A-Z]{1,2}[- \\t/])?[\\d.\\-Xx]{5,14}(?:[ \\t]*-[ \\t]*[\\dXx])?)(?![\\dXx])`, 'gi');
+  const RE_EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9](?:[A-Za-z0-9_%+-]|\.(?!\.)){0,63}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?:\.[A-Za-z]{2,12}(?![A-Za-z]))/g;
   const RE_TEL = new RegExp(
-    `(?<!\\d)((?:tel(?:efones?)?|cel(?:ulares?)?|fones?|whats(?:app)?|contatos?)\\.?\\s*[:\\-]?\\s*)?(?:\\+?55\\s*)?(\\(0?\\d{2}\\)|0?\\d{2})[\\s.-]?(9\\s?\\d{4}|\\d{4})[\\s.-]?(\\d{4})(?!\\d)`,
+    `(?<!\\d)((?:tel(?:efones?)?(?:\\s+(?:residencial|comercial|celular|fixo|pessoal))?|cel(?:ulares?)?|fones?|whats(?:app)?(?:\\s+n\\.?[ºo°]?\\.?)?|contatos?)\\.?\\s*[:\\-]?\\s*)?(?:\\+?55\\s*)?(\\(\\s*0?\\d{2}\\s*\\)|0?\\d{2})[\\s.-]*(9\\s?\\d{4}|\\d{4})[\\s.-]?(\\d{4})(?!\\d)`,
     'gi'
   );
-  const RE_NASC = new RegExp(`${LB}(?:nascid[oa](?:\\s*\\/\\s*nascid[oa]|\\([oa]\\))?(?:\\s+(?:em|aos?|no\\s+dia))?|data\\s+de\\s+nascimento|dt\\.?\\s*nasc(?:imento)?\\.?|d\\.n\\.?|dn|nasc(?:imento)?\\.?)\\s*[:\\-]?\\s*(\\d{1,2})[\\/.\\-](\\d{1,2})[\\/.\\-](\\d{4})(?!\\d)`, 'gi');
+  const RE_NAO_TEL_ANTES = /(?:pis(?:\/pasep|\/nit)?|pasep|\bnit\b|\bnis\b|ctps|carteira\s+de\s+trabalho|contrato(?:\s+n[ºo°.]*)?|matr[ií]cula|protocolo|guia|processo|benef[ií]cio|\bnb\b|t[ií]tulo\s+de\s+eleitor|cnh|renavam|chassi)\s*(?:n\.?[ºo°]?\.?\s*)?[:.\-\s]*$/i;
+  const MESES_NASC = { janeiro: 1, fevereiro: 2, marco: 3, abril: 4, maio: 5, junho: 6, julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12 };
+  const RE_NASC_ROT = `${LB}(?:nascid[oa](?:\\s*\\/\\s*nascid[oa]|\\([oa]\\))?(?:\\s+em\\s+[^,\\n]{2,50},)?(?:\\s+(?:em|aos?|no\\s+dia))?|data\\s+de\\s+nascimento|dt\\.?\\s*nasc(?:imento)?\\.?|d\\.?\\s*[\\/.]\\s*n\\.?|dn|(nasc(?:imento)?\\.?))`;
+  const RE_NASC = new RegExp(`${RE_NASC_ROT}\\s*[:\\-]?\\s*(?:(\\d{1,2})\\s*[\\/.\\-]\\s*(\\d{1,2})\\s*[\\/.\\-]\\s*(\\d{4})|(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})\\s*(?:º)?\\s*de\\s+(janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\\s+de\\s+(\\d{4}))(?!\\d)`, 'gi');
   const RE_CNJ = /(?<!\d)\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}(?!\d)/g;
 
   function dataValida(d, m, a) {
@@ -534,37 +574,37 @@
 
     RE_CPF_FMT.lastIndex = 0;
     while ((m = RE_CPF_FMT.exec(texto))) {
-      if (validarCPF(m[0])) r.cpfs.push({ v: m[0], ctx: contexto(texto, m.index) });
+      if (validarCPF(m[0]) && !ehCpfDeAssinatura(texto, m.index)) r.cpfs.push({ v: formatarCPF(digitos(m[0])), ctx: contexto(texto, m.index) });
     }
     RE_CPF_CTX.lastIndex = 0;
     while ((m = RE_CPF_CTX.exec(texto))) {
-      if (validarCPF(m[1])) r.cpfs.push({ v: formatarCPF(digitos(m[1])), ctx: contexto(texto, m.index) });
+      if (validarCPF(m[1]) && !ehCpfDeAssinatura(texto, m.index)) r.cpfs.push({ v: formatarCPF(digitos(m[1])), ctx: contexto(texto, m.index) });
     }
     if (/[*•#]|[Xx]{2}|[.-][Xx]|[Xx][.-]/.test(texto)) {
       RE_CPF_PARCIAL_FMT.lastIndex = 0;
       while ((m = RE_CPF_PARCIAL_FMT.exec(texto))) {
         const parc = normalizarCpfParcial(m[1], m[2], m[3], m[4]);
-        if (parc) r.cpfs.push({ v: parc, parcial: true, ctx: contexto(texto, m.index) });
+        if (parc && !ehCpfDeAssinatura(texto, m.index)) r.cpfs.push({ v: parc, parcial: true, ctx: contexto(texto, m.index) });
       }
       RE_CPF_PARCIAL_CTX.lastIndex = 0;
       while ((m = RE_CPF_PARCIAL_CTX.exec(texto))) {
         const parc = normalizarCpfParcial(m[1], m[2], m[3], m[4]);
-        if (parc) r.cpfs.push({ v: parc, parcial: true, ctx: contexto(texto, m.index) });
+        if (parc && !ehCpfDeAssinatura(texto, m.index)) r.cpfs.push({ v: parc, parcial: true, ctx: contexto(texto, m.index) });
       }
     }
 
     RE_CNPJ_FMT.lastIndex = 0;
     while ((m = RE_CNPJ_FMT.exec(texto))) {
-      if (validarCNPJ(m[0])) r.cnpjs.push({ v: m[0], ctx: contexto(texto, m.index) });
+      if (validarCNPJ(m[0]) && !ehCabecalhoInstitucionalAntes(texto, m.index, 220)) r.cnpjs.push({ v: formatarCNPJ(digitos(m[0])), ctx: contexto(texto, m.index) });
     }
     RE_CNPJ_CTX.lastIndex = 0;
     while ((m = RE_CNPJ_CTX.exec(texto))) {
-      if (validarCNPJ(m[1])) r.cnpjs.push({ v: formatarCNPJ(m[1]), ctx: contexto(texto, m.index) });
+      if (validarCNPJ(m[1]) && !ehCabecalhoInstitucionalAntes(texto, m.index, 220)) r.cnpjs.push({ v: formatarCNPJ(digitos(m[1])), ctx: contexto(texto, m.index) });
     }
 
-    acharRotulados(texto, RE_MAE_FORTE, SEP_FORTE, true, r.maes);
+    acharRotulados(texto, RE_MAE_FORTE, SEP_FORTE_SP, true, r.maes);
     acharRotulados(texto, RE_MAE_FRACO, SEP_FRACO, false, r.maes);
-    acharRotulados(texto, RE_PAI_FORTE, SEP_FORTE, true, r.pais);
+    acharRotulados(texto, RE_PAI_FORTE, SEP_FORTE_SP, true, r.pais);
     acharRotulados(texto, RE_PAI_FRACO, SEP_FRACO, false, r.pais);
     acharFiliacao(texto, r.pais, r.maes);
 
@@ -572,19 +612,24 @@
 
     RE_RG.lastIndex = 0;
     while ((m = RE_RG.exec(texto))) {
-      const antesRg = texto.slice(Math.max(0, m.index - 8), m.index);
-      if (/\bAg\.?\s*$/i.test(antesRg)) continue; // ignora "Ag. Rg." (Agravo Regimental)
-      let valRg = m[1].replace(/^[.\-]+|[.\-]+$/g, '');
-      const mPref = /^([A-Za-z]{2})[-\s/](.+)$/.exec(valRg);
+      const antesRg = texto.slice(Math.max(0, m.index - 22), m.index);
+      if (/\bAg\.?\s*$/i.test(antesRg) || /\bTema\s+\d+\s*[-–]?\s*$/i.test(antesRg)) continue; // ignora "Ag. Rg." e "Tema 123 - RG" (Repercussão Geral)
+      const orgaoExp = m[1] || '';
+      let valRg = m[2].replace(/\s*-\s*/g, '-').replace(/^[.\-]+|[.\-]+$/g, '');
+      const mPref = /^([A-Za-z]{1,2})[-\s/](.+)$/.exec(valRg);
       if (mPref) {
-        // Mantém prefixo apenas se for sigla de UF em CAIXA ALTA (ex.: MG-12.345.678); remove preposições ("de ", "no ")
-        if (!(UFS_BR.has(mPref[1]) && mPref[1] === mPref[1].toUpperCase())) {
-          valRg = mPref[2];
-        }
+        const pref = mPref[1];
+        // Mantém prefixo UF em CAIXA ALTA (MG-12.345.678) ou 1 letra maiúscula de MG (M-12.345.678); remove preposições ("de ", "no ")
+        const prefOk = (pref.length === 2 && UFS_BR.has(pref) && pref === pref.toUpperCase())
+          || (pref.length === 1 && /^[A-Z]$/.test(pref) && /^[-/.]/.test(valRg.slice(1)));
+        if (!prefOk) valRg = mPref[2];
       }
-      if (/^\d{2}[.\-]\d{2}[.\-](?:19|20)\d{2}$/.test(valRg) || /^[Xx]/.test(valRg) || /[Xx]{2,}|[Xx](?!$)/.test(valRg)) continue;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(valRg) || /^\d{2}[.\-]\d{2}[.\-](?:(?:19|20)\d{2}|\d{2})$/.test(valRg)) continue;
+      if (/^\d{5}-\d{3}$/.test(valRg) && /\r?\n/.test(m[0])) continue; // CEP na linha seguinte após campo RG vazio
+      if (/^[Xx]/.test(valRg) || /[Xx]{2,}|[Xx](?!$)/.test(valRg)) continue;
       const d = digitos(valRg);
-      if (d.length >= 6 && d.length <= 10 && !/^(\d)\1+$/.test(d)) r.rgs.push({ v: valRg, ctx: contexto(texto, m.index) });
+      const minDigRg = (orgaoExp || /\b(?:SSP|IFP|DETRAN|SESP|SDS|IGP|ITEP|IIRGD|PCMG|SSPDS)\b/i.test(m[0])) ? 5 : 6;
+      if (d.length >= minDigRg && d.length <= 10 && !/^(\d)\1+$/.test(d)) r.rgs.push({ v: valRg, ctx: contexto(texto, m.index) });
     }
 
     if (texto.indexOf('@') >= 0) {
@@ -592,8 +637,8 @@
       while ((m = RE_EMAIL.exec(texto))) {
         const e = m[0].toLowerCase();
         if (/\.(?:png|jpe?g|gif|svg|webp|pdf|css|js|html|xml|zip|docx?|rtf)$/i.test(e)) continue;
-        if (/^(?:naoresponda|noreply|no-reply|suporte|atendimento|ouvidoria|sac|cartorio|secretaria|intimacao|notificacao|exemplo|teste)@/i.test(e)) continue;
-        if (!/(?:\.jus\.br|\.mp\.br|\.def\.br|\.gov\.br|\.leg\.br|@oab[a-z]{0,2}\.org\.br|jusbrasil(?:solucoes)?\.com\.br|juspro\.|softplan\.com\.br|policiacivil\.)/i.test(e)) r.emails.push({ v: e, ctx: contexto(texto, m.index) });
+        if (/^(?:nao[-.]?responda|noreply|no-reply|donotreply|do-?not-?reply|suporte|atendimento|ouvidoria|sac|cartorio|secretaria|intimacao|notificacao|protocolo|juridico|rh|dp|contato|exemplo|teste)@/i.test(e)) continue;
+        if (!/(?:\.jus\.br|\.mp\.br|\.def\.br|\.gov\.br|\.leg\.br|\.adv\.br|@(?:adv\.)?oab[a-z]{0,2}\.org\.br|jusbrasil(?:solucoes)?\.com\.br|juspro\.|softplan\.com\.br|policiacivil\.)/i.test(e)) r.emails.push({ v: e, ctx: contexto(texto, m.index) });
       }
     }
 
@@ -603,26 +648,53 @@
       const p1 = p1Raw.replace(/\s+/g, '');
       const ddd2 = digitos(ddd).slice(-2);
       const num = p1 + p2;
-      const temRotOuParen = Boolean(rot) || ddd.startsWith('(');
+      const temParen = ddd.startsWith('(');
+      const temRot = Boolean(rot);
+      const temRotOuParen = temRot || temParen;
+      const antesTel = texto.slice(Math.max(0, m.index - 28), m.index);
+      if (!temRot && RE_NAO_TEL_ANTES.test(antesTel)) continue;
+      // Bloqueia códigos "12-987654321" ou "11-30456789" (hífen logo após DDD sem parênteses e sem separador dentro do número)
+      if (!temParen && /^\d{2}-\d{8,9}$/.test(m[0].slice(rot ? rot.length : 0).trim())) continue;
       // Sem rótulo/parênteses, bloqueia padrões de protocolo/guia tipo "11.2024-0001", "21-2023-4567" ou "312024-0015"
       if (!temRotOuParen && (/\./.test(m[0]) || (/^(?:19|20)\d{2}$/.test(p1) && num.length === 8))) continue;
       const okForma = temRotOuParen || /-/.test(m[0]);
       const okDDD = DDDS_VALIDOS.has(ddd2);
-      const okNum = num.length === 9 ? num[0] === '9' : /^[2-5]/.test(num);
+      const ehRotCel = temRot && /\b(?:cel|whats)/i.test(rot);
+      const okNum = num.length === 9 ? num[0] === '9' : (ehRotCel ? /^[2-9]/.test(num) : /^[2-5]/.test(num));
       if (okForma && okDDD && okNum && !/^9?(\d)\1{6,}$/.test(num)) {
         if (ehCabecalhoInstitucionalAntes(texto, m.index, 240)) continue;
+        const depoisTel = normalizar(texto.slice(m.index + m[0].length, m.index + m[0].length + 45));
+        if (!temRot && /\b(?:oab\/|advocacia|forum|vara|juizado|tribunal|delegacia)\b/.test(depoisTel)) continue;
         r.telefones.push({ v: `(${ddd2}) ${num.slice(0, num.length - 4)}-${num.slice(-4)}`, ctx: contexto(texto, m.index) });
       }
     }
 
     RE_NASC.lastIndex = 0;
     while ((m = RE_NASC.exec(texto))) {
-      const antesNasc = texto.slice(Math.max(0, m.index - 20), m.index);
+      const antesNasc = texto.slice(Math.max(0, m.index - 28), m.index);
       if (/certid[ãa]o\s+de\s+$/i.test(antesNasc)) continue; // ignora data de emissão da certidão de nascimento
-      const dd = m[1].padStart(2, '0');
-      const mm = m[2].padStart(2, '0');
-      if (dataValida(Number(dd), Number(mm), Number(m[3]))) {
-        r.nascimentos.push({ v: `${dd}/${mm}/${m[3]}`, ctx: contexto(texto, m.index) });
+      // Bloqueia sobrenome "Nascimento" (ex.: "MARIA DO NASCIMENTO - 15/03/2024", "JOAO NASCIMENTO 10/05/2025")
+      if (m[1]) {
+        if (/(?:^|\s)(?:d[ao]s?|de)\s+$/i.test(antesNasc)) continue;
+        if (/[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ]{1,}[ \t]+$/.test(antesNasc) && !/[:\-–|]\s*$/.test(antesNasc)) continue;
+      }
+      let dd, mm, aaaa;
+      if (m[2]) {
+        dd = m[2].padStart(2, '0');
+        mm = m[3].padStart(2, '0');
+        aaaa = m[4];
+      } else if (m[5]) {
+        aaaa = m[5];
+        mm = m[6];
+        dd = m[7];
+      } else if (m[8]) {
+        dd = m[8].padStart(2, '0');
+        const mesNum = MESES_NASC[normalizar(m[9])];
+        mm = mesNum ? String(mesNum).padStart(2, '0') : '';
+        aaaa = m[10];
+      }
+      if (dd && mm && aaaa && dataValida(Number(dd), Number(mm), Number(aaaa))) {
+        r.nascimentos.push({ v: `${dd}/${mm}/${aaaa}`, ctx: contexto(texto, m.index) });
       }
     }
 
@@ -770,22 +842,22 @@
 
 
   // ---------- Extração para Vínculos (BO/RDO, IP/IPL/TC, Réus/Corréus, Classe) e Processo Principal ----------
-  const RE_BO_DOC = /\b(?:B\.?\s*O\.?(?:P\.?C\.?)?|R\.?\s*D\.?\s*O\.?|R\.?\s*E\.?\s*D\.?\s*S\.?|Boletim\s+de\s+Ocorr[êe]ncia)\s*(?:n\.?[ºo°]?\.?\s*)?[:\-]?\s*(?:(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\s+)?([A-Z]{0,3}\d{1,10}(?:[-/.](?:\d{1,10}|[A-Z](?=[\/.-]\d))){0,3})(?!\d|[.\-/]\d)/gi;
-  const RE_IP_DOC = /\b(?:I\.?\s*P\.?\s*L?\.?|Inqu[ée]rito\s+Policial|T\.?\s*C\.?\s*O?\.?|Termo\s+Circunstanciado|P\.?\s*I\.?\s*C\.?)\s*(?:n\.?[ºo°]?\.?\s*)?[:\-]?\s*(\d{1,10}(?:[-/.]\d{1,10}){0,2})(?!\d|[.\-/]\d)/gi;
+  const RE_BO_DOC = /\b(?:B\.?\s*O\.?(?:P\.?C\.?|U\.?)?|R\.?\s*D\.?\s*O\.?|R\.?\s*E\.?\s*D\.?\s*S\.?|R\.?\s*O\.?|R\.?\s*A\.?\s*I\.?|Boletim\s+de\s+Ocorr[êe]ncia|Registro\s+de\s+Ocorr[êe]ncia)\s*(?:(?:sob\s+(?:o\s+)?)?n\.?[ºo°]?\.?\s*)?[:\-]?\s*(?:(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\s+)?([A-Z]{0,3}\d{1,10}(?:[-/.](?:\d{1,10}|[A-Z](?=[\/.-]\d))){0,3})(?!\d|[.\-/]\d)/gi;
+  const RE_IP_DOC = /\b(?:I\.?\s*P\.?\s*L?\.?|Inqu[ée]rito\s+Policial|T\.?\s*C\.?\s*O\.?|Termo\s+Circunstanciado|P\.?\s*I\.?\s*C\.?)\s*(?:(?:sob\s+(?:o\s+)?)?n\.?[ºo°]?\.?\s*)?[:\-]?\s*((?:[A-Z]{1,2}-?)?\d{1,10}(?:[-/.]\d{1,10}){0,3})(?!\d|[.\-/]\d)/gi;
   // Flag /gi captura rótulos em CAIXA ALTA (RÉU:, INDICIADO:, POLO PASSIVO) e Title Case; sem sobreposição de quantificadores (sem backtracking cúbico!)
-  const RE_REU_LINHA = new RegExp(`${LB}(Corr[ée]u|R[ée]u|R[ée]|Requerid[oa]|Indiciad[oa]|Investigad[oa]|Averiguad[oa]|Suspeit[oa]|Envolvid[oa]|Acusad[oa]|Denunciad[oa]|Querelad[oa]|Flagrantead[oa]|Autuad[oa]|Executad[oa]|Apenad[oa]|Sentenciad[oa]|Reeducand[oa]|Paciente|Deprecad[oa]|Reclamad[oa]|Demandad[oa]|Promovid[oa]|Devedor(?:a)?|Recorrid[oa]|Apelad[oa]|Impetrad[oa]|Impugnad[oa]|Agravad[oa]|Consignat[áa]ri[oa]|Suscitad[oa]|Embargad[oa]|Autor\\s+do\\s+fato|Infrator(?:a)?|Ben\\.?\\s*Art\\.?\\s*26|Polo\\s+Passivo)${NL}(?:[ \\t]*[:\\-|][ \\t\\r\\n]*|[ \\t]*\\r?\\n[ \\t\\r\\n]*|[ \\t]{2,})([A-ZÀ-Ý][A-Za-zÀ-ÿ \\t'.-]{4,75})`, 'gi');
-  // Captura partes vindas de APIs JSON convertidas por jsonTexto (ex.: "tipo Participacao: RÉU\nnome: JOAO DA SILVA")
-  const RE_REU_JSON = /\b(?:polo|tipo\s+participa[cç][aã]o|tipo\s+parte)\s*:\s*(?:PASSIVO|R[ÉE]U|CORR[ÉE]U|INDICIAD[OA]|INVESTIGAD[OA]|AVERIGUAD[OA]|SUSPEIT[OA]|ENVOLVID[OA]|ACUSAD[OA]|DENUNCIAD[OA]|QUERELAD[OA]|EXECUTAD[OA]|APENAD[OA]|SENTENCIAD[OA]|REEDUCAND[OA]|REQUERID[OA]|FLAGRANTEAD[OA]|AUTUAD[OA]|PACIENTE|AUTOR\s+DO\s+FATO|INFRATOR(?:A)?)\s*[\r\n]+\s*(?:nome(?:\s+parte)?|pessoa)\s*:\s*([A-ZÀ-Ý][A-Za-zÀ-ÿ\s'.-]{4,75})/gi;
-  const RE_REU_STOP = /\b(?:MINISTERIO\s+PUBLICO|JUSTICA\s+PUBLICA|PODER\s+JUDICIARIO|ESTADO\s+DE|ESTADO\s+DO|FAZENDA\s+PUBLICA|DEFENSORIA|PROCURADORIA|DELEGACIA|POLICIA|JUIZO|TRIBUNAL|COMARCA|CARTORIO|SECRETARIA|ADVOGAD[OA]|PROMOTOR|DESCONHECID[OA]|A\s+APURAR|NAO\s+IDENTIFICAD[OA]|POLO\s+ATIVO|POLO\s+PASSIVO|PARTE\s+AUTORA|PARTE\s+RE|PESSOA\s+FISICA|PESSOA\s+JURIDICA|TERCEIRO\s+INTERESSADO|OUTRO\s+PARTICIPANTE|REPRESENTANTE\s+LEGAL|ASSISTENTE\s+DE\s+ACUSACAO|AUTORIDADE\s+COATORA|NOME\s+DA\s+PARTE|TIPO\s+DE\s+PARTE|DADOS\s+DAS\s+PARTES|PARTES\s+E\s+REPRESENTANTES|SEM\s+INFORMACAO|NAO\s+CONSTA|NAO\s+INFORMAD[OA]|SEGREDO\s+DE\s+JUSTICA|PROCESSO\s+ELETRONICO|EXECUCAO\s+PENAL|ACAO\s+PENAL|CARTA\s+PRECATORIA|HABEAS\s+CORPUS|INQUERITO\s+POLICIAL|TERMO\s+CIRCUNSTANCIADO|JUIZ\s+DE\s+DIREITO|JUIZ\s+FEDERAL|DESEMBARGADOR|OFICIAL\s+DE\s+JUSTICA|DIRETOR\s+DE\s+SECRETARIA|UNIAO\s+FEDERAL|RECEITA\s+FEDERAL|CONSELHO\s+TUTELAR|POLICIAL\s+MILITAR|POLICIAL\s+CIVIL|GUARDA\s+MUNICIPAL|ASSISTENTE\s+SOCIAL|VIDE\s+ANEXO|VIDE\s+AUTOS|SEGUE\s+ANEXO|EM\s+SIGILO|SEM\s+REGISTRO|NADA\s+CONSTA|CONSULTA|REQUISITORIO|PRECATORIO|CERTIDAO|PESQUISA|AUDIENCIA|MOVIMENTACAO|DOCUMENTO|DISTRIBUICAO|PETICAO|RECURSO|SENTENCA|DESPACHO|DECISAO|MANDADO|OFICIO|RELATORIO|SISTEMA|PORTAL|SERVICO|ATENDIMENTO|INFORMA|ACESSO|CADASTRO|PASTA\s+DIGITAL|PRIMEIRO\s+GRAU|SEGUNDO\s+GRAU|FORO\s+CENTRAL|FOI\s+PRES|COMPARECEU|DECLAROU|DEVERA|ENCONTRA\s+SE|APRESENTOU|ALEGOU|NEGOU|CONFESSOU|PRATICOU|CONDENAD|ABSOLVID|INTIMAD|CITAD|REQUER|PEDE|SEJA|CONSTAM|PRESO|FLAGRANTE|DELITO|FORAGIDO|SOLTO|CITACAO|EDITAL|REVELIA|SOLICITACAO|DILIGENCIA|ALVARA|MENOR)\b/i;
+  const RE_REU_LINHA = new RegExp(`${LB}(Corr[ée]u|R[ée]u|R[ée]|Requerid[oa]|Indiciad[oa]|Investigad[oa]|Averiguad[oa]|Suspeit[oa]|Acusad[oa]|Denunciad[oa]|Querelad[oa]|Flagrantead[oa]|Autuad[oa]|Executad[oa]|Apenad[oa]|Sentenciad[oa]|Reeducand[oa]|Paciente|Deprecad[oa]|Reclamad[oa]|Demandad[oa]|Promovid[oa]|Devedor(?:a)?|Recorrid[oa]|Apelad[oa]|Impetrad[oa]|Impugnad[oa]|Agravad[oa]|Consignat[áa]ri[oa]|Suscitad[oa]|Embargad[oa]|Autor\\s+do\\s+fato|Infrator(?:a)?|Ben\\.?\\s*Art\\.?\\s*26|Polo\\s+Passivo)${NL}(?:[ \\t]*[:\\-|][ \\t\\r\\n]*|[ \\t]*\\r?\\n[ \\t\\r\\n]*|[ \\t]{2,})([A-ZÀ-Ý][A-Za-zÀ-ÿ \\t'’.-]{4,85})`, 'gi');
+  // Captura partes vindas de APIs JSON convertidas por jsonTexto (ex.: "tipo Participacao: RÉU\nnome: JOAO DA SILVA", inclusive com até 3 linhas intermediárias)
+  const RE_REU_JSON = /\b(?:polo|tipo\s+participa[cç][aã]o|tipo\s+parte)\s*:\s*(?:PASSIVO|R[ÉE]U|CORR[ÉE]U|RECLAMAD[OA]|INDICIAD[OA]|INVESTIGAD[OA]|AVERIGUAD[OA]|SUSPEIT[OA]|ACUSAD[OA]|DENUNCIAD[OA]|QUERELAD[OA]|EXECUTAD[OA]|APENAD[OA]|SENTENCIAD[OA]|REEDUCAND[OA]|REQUERID[OA]|FLAGRANTEAD[OA]|AUTUAD[OA]|PACIENTE|AUTOR\s+DO\s+FATO|INFRATOR(?:A)?)\s*[\r\n]+(?:[^\r\n]{1,90}[\r\n]+){0,3}\s*(?:nome(?:\s+parte)?|pessoa)\s*:\s*([A-ZÀ-Ý][A-Za-zÀ-ÿ\s'’.-]{4,85})/gi;
+  const RE_REU_STOP = /\b(?:MINISTERIO\s+PUBLICO|JUSTICA\s+PUBLICA|PODER\s+JUDICIARIO|ESTADO\s+DE|ESTADO\s+DO|FAZENDA\s+PUBLICA|DEFENSORIA|PROCURADORIA|DELEGACIA|POLICIA|JUIZO|TRIBUNAL|COMARCA|CARTORIO|SECRETARIA|ADVOGAD[OA]|PROMOTOR|DESCONHECID[OA]|A\s+APURAR|NAO\s+IDENTIFICAD[OA]|POLO\s+ATIVO|POLO\s+PASSIVO|PARTE\s+AUTORA|PARTE\s+RE|PESSOA\s+FISICA|PESSOA\s+JURIDICA|TERCEIRO\s+INTERESSADO|OUTRO\s+PARTICIPANTE|REPRESENTANTE\s+LEGAL|ASSISTENTE\s+DE\s+ACUSACAO|AUTORIDADE\s+COATORA|NOME\s+DA\s+PARTE|TIPO\s+DE\s+PARTE|DADOS\s+DAS\s+PARTES|PARTES\s+E\s+REPRESENTANTES|SEM\s+INFORMACAO|NAO\s+CONSTA|NAO\s+INFORMAD[OA]|SEGREDO\s+DE\s+JUSTICA|PROCESSO\s+ELETRONICO|EXECUCAO\s+PENAL|ACAO\s+PENAL|CARTA\s+PRECATORIA|HABEAS\s+CORPUS|INQUERITO\s+POLICIAL|TERMO\s+CIRCUNSTANCIADO|JUIZ\s+DE\s+DIREITO|JUIZ\s+FEDERAL|DESEMBARGADOR|OFICIAL\s+DE\s+JUSTICA|DIRETOR\s+DE\s+SECRETARIA|UNIAO\s+FEDERAL|RECEITA\s+FEDERAL|CONSELHO\s+TUTELAR|POLICIAL\s+MILITAR|POLICIAL\s+CIVIL|GUARDA\s+MUNICIPAL|ASSISTENTE\s+SOCIAL|VIDE\s+ANEXO|VIDE\s+AUTOS|SEGUE\s+ANEXO|EM\s+SIGILO|SEM\s+REGISTRO|NADA\s+CONSTA|CONSULTA|REQUISITORIO|PRECATORIO|CERTIDAO|PESQUISA|AUDIENCIA|MOVIMENTACAO|DOCUMENTO|DISTRIBUICAO|PETICAO|RECURSO|SENTENCA|DESPACHO|DECISAO|MANDADO|OFICIO|RELATORIO|SISTEMA|PORTAL|SERVICO|ATENDIMENTO|INFORMA|ACESSO|CADASTRO|PASTA\s+DIGITAL|PRIMEIRO\s+GRAU|SEGUNDO\s+GRAU|FORO\s+CENTRAL|FOI\s+PRES|COMPARECEU|DECLAROU|DEVERA|ENCONTRA\s+SE|APRESENTOU|ALEGOU|NEGOU|CONFESSOU|PRATICOU|CONDENAD|ABSOLVID|INTIMAD|CITAD|REQUER|PEDE|SEJA|CONSTAM|PRESO|FLAGRANTE|DELITO|FORAGIDO|SOLTO|CITACAO|EDITAL|REVELIA|SOLICITACAO|DILIGENCIA|ALVARA|MENOR|LTDA|EIRELI|S\.?A\.?|BANCO|PREFEITURA|MUNICIPIO|INSS|INSTITUTO\s+NACIONAL|RECLAMACAO\s+TRABALHISTA|ACAO\s+DE\s+COBRANCA|CONDOMINIO|EMPRESA|SINDICATO)\b/i;
 
   function limparNomeReu(bruto) {
     if (!bruto) return '';
     let s = String(bruto)
       .replace(/^\s*(?:Dr\.?|Dra\.?|Doutor(?:a)?|Adv\.?)\s+/i, '')
       .split(/\r?\n|\t|\bAv\.(?=\s|$)|\bFilh[oa](?:\s*\([oa]\))?\s+de\b|\b(?:Advogad[oa]|CPF|CNPJ|RG|M[ãa]e|Pai|Nascid[oa]|Endere[çc]o|Rua|Avenida|Processo|Classe|Assunto|Vara|Comarca|Ju[íi]zo|Telefone|E-?mail|OAB|Defensor|Autor|V[íi]tima|Testemunha|Outro)\b/i)[0];
-    s = s.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    s = s.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ'’\s]/g, ' ').replace(/\s+/g, ' ').trim();
     const palavras = s.split(' ').filter((w) => w.length >= 2);
-    if (palavras.length < 2 || palavras.length > 7) return '';
+    if (palavras.length < 2 || palavras.length > 10) return '';
     // Exige que TODAS as palavras (exceto preposições de/da/do/dos/das/e) comecem com maiúscula (evita texto corrido mesmo com /gi)
     const naoPrep = palavras.filter((w) => !/^(?:d[aeo]s?|di|del|e)$/i.test(w));
     if (naoPrep.length < 2) return '';
@@ -854,7 +926,7 @@
       const num = m[2].replace(/\s+/g, '').toUpperCase();
       // Evita fatiar CNJ ("BO nº 0001234-56.2023.8.26.0050")
       if (/\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/.test(str.slice(m.index, m.index + m[0].length + 22))) continue;
-      if (/^(?:19|20)\d{2}$/.test(num) || /^\d{1,2}[\/.-]\d{1,2}[\/.-](?:19|20)\d{2}$/.test(num) || /^0+(?:[-/.]0+)*$/.test(num)) continue;
+      if (/^(?:19|20)\d{2}$/.test(num) || /^\d{1,2}[\/.-]\d{1,2}[\/.-](?:(?:19|20)\d{2}|\d{2})$/.test(num) || /^\d{4}-\d{2}-\d{2}$/.test(num) || /^\d{5}-\d{3}$/.test(num) || /^0+(?:[-/.]0+)*$/.test(num)) continue;
       const qtdDig = (num.match(/\d/g) || []).length;
       if (qtdDig >= 4) bos.add('BO ' + num);
     }
@@ -865,7 +937,7 @@
       if (/(?:endere[çc]o|acesso|conex[ãa]o|servidor|m[áa]quina|origem|host|protocolo)\s*(?:de\s+)?$/i.test(antes)) continue;
       if (/\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/.test(str.slice(m.index, m.index + m[0].length + 22))) continue;
       const num = m[1].replace(/\s+/g, '').toUpperCase();
-      if (/^(?:19|20)\d{2}$/.test(num) || /^\d{1,2}[\/.-]\d{1,2}[\/.-](?:19|20)\d{2}$/.test(num) || /^0+(?:[-/.]0+)*$/.test(num) || /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(num)) continue;
+      if (/^(?:19|20)\d{2}$/.test(num) || /^\d{1,2}[\/.-]\d{1,2}[\/.-](?:(?:19|20)\d{2}|\d{2})$/.test(num) || /^\d{4}-\d{2}-\d{2}$/.test(num) || /^\d{5}-\d{3}$/.test(num) || /^0+(?:[-/.]0+)*$/.test(num) || /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(num)) continue;
       const qtdDig = (num.match(/\d/g) || []).length;
       if (qtdDig >= 4) ips.add('IP ' + num);
     }

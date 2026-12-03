@@ -237,11 +237,18 @@ function extrairArtigos(texto) {
   const t = String(texto || "").replace(/\s+/g, " ").replace(/[°]/g, "º");
   const achados = [];
   const re = /\b(art(?:igo)?s?\.?)\s*(\d{1,3})\s*º?(?:\s*-\s*([A-Za-z])\b|\s+([A-D])\b(?=\s*(?:,|§|par[áa]grafo|inc|\bd[oa]\b|\bc\s*\/\s*c\b|$))|([A-Z])\b)?/gi;
-  const romanos = (s) => s.match(/\b([IVX]{1,5})\b(?![a-zà-ú])/g) || [];
+  const romanos = (s) => {
+    const limpo = String(s || "").replace(/\b(?:v\.?\s*fls?\.?|fls?\.?|folhas?|p[áa]gs?\.?)\s*\d*/gi, " ");
+    return limpo.match(/\b([IVX]{1,5})\b(?![a-zà-ú])/g) || [];
+  };
   const parsePartesDisp = (blocoDisp) => {
-    const dispPars = blocoDisp
-      .replace(/§§\s*/g, "§ ")
-      .replace(/(§[^§]*?)(?:,?\s*\be\b|,\s*)\s*(\d+\s*º(?:\s*-\s*[A-Da-d]\b)?)/gi, "$1, § $2");
+    let dispPars = blocoDisp.replace(/§§\s*/g, "§ ");
+    // Expande listas de 2, 3 ou mais parágrafos ("§§ 1º, 2º e 3º") iterativamente
+    let prevDisp;
+    do {
+      prevDisp = dispPars;
+      dispPars = dispPars.replace(/(§[^§]*?)(?:,?\s*\be\b|,\s*)\s*(\d+\s*º(?:\s*-\s*[A-Da-d]\b|\s+[A-D]\b)?)/gi, "$1, § $2");
+    } while (dispPars !== prevDisp);
     const pedacos = dispPars.split(/(?=§|par[áa]grafo)/i);
     const antesPar = pedacos[0] || "";
     const pu = /par[áa]grafo [úu]nico/i.test(blocoDisp);
@@ -252,9 +259,9 @@ function extrairArtigos(texto) {
       const incBase = romanos(antesPar.replace(/\bcaput\b/i, ""));
       if (incBase.length || pedacos.length === 1) partes.push({ par: null, incs: incBase });
       for (const p of pedacos.slice(1)) {
-        const pm = p.match(/^(?:§+|par[áa]grafo)\s*(\d+)\s*º?(?:\s*-\s*([A-Da-d])\b|([A-D])\b)?/i);
+        const pm = p.match(/^(?:§+|par[áa]grafo)\s*(\d+)\s*º?(?:\s*-\s*([A-Da-d])\b|\s+([A-D])\b(?=\s*(?:,|inc|\bd[oa]\b|\bc\s*\/\s*c\b|$))|([A-D])\b)?/i);
         if (!pm) continue;
-        const parLetra = (pm[2] || pm[3] || "").toUpperCase();
+        const parLetra = (pm[2] || pm[3] || pm[4] || "").toUpperCase();
         partes.push({ par: `${parseInt(pm[1], 10)}${parLetra}`, incs: romanos(p.slice(pm[0].length)) });
       }
       if (!partes.length) partes.push({ par: null, incs: [] });
@@ -462,16 +469,26 @@ function analisarDecisoes(texto, metaData) {
   const tDisp = (dispIdx >= 0 && t.length - dispIdx >= 25) ? t.slice(dispIdx) : t;
 
   // condenação com pena privativa (ignora "condeno ao pagamento de custas/honorários" e incidentes)
-  const ehPedidoPeticao = /(?:REQUER|PLEITEIA|POSTULA|PUGNA|PEDE|OPINA|MANIFESTA)[^.]{0,45}(?:CONDENAR|ABSOLVER|ABSOLVICAO)/.test(uDisp);
+  // Verifica pedido/pleito de petição localmente antes de cada match (evita suprimir acórdão que recita "defesa pleiteia absolvição... dou provimento para condenar")
+  const RE_PEDIDO_ANTES = /(?:REQUER|PLEITEIA|POSTULA|PUGNA|PEDE|OPINA|MANIFESTA)[^.]{0,55}$/;
+  const temMatchNaoPedido = (reAlvo) => {
+    const g = new RegExp(reAlvo.source, "g");
+    let mm;
+    while ((mm = g.exec(uDisp))) {
+      const ant = uDisp.slice(Math.max(0, mm.index - 65), mm.index);
+      if (!RE_PEDIDO_ANTES.test(ant)) return true;
+    }
+    return false;
+  };
   const uDispSemCustas = uDisp.replace(/\bCONDENO\b[^.;]{0,50}\b(?:CUSTAS|HONORARIOS|DESPESAS\s+PROCESSUAIS)\b/g, "");
   const mProc = /JULGO\s+(?:(?:PARCIALMENTE|TOTALMENTE)\s+)?PROCEDENTE\b/.exec(uDispSemCustas);
   const procPenal = !!(mProc && !/^\s*(?:O\s+)?(?:PEDIDO|PLEITO|REQUERIMENTO|INCIDENTE)\s+(?:DA\s+DEFESA\s+)?DE\s+(?:REVOGACAO|LIBERDADE|RESTITUICAO|HABILITACAO|DESBLOQUEIO|PROGRESSAO|LIVRAMENTO|REVISAO|RELAXAMENTO)/.test(uDispSemCustas.slice(mProc.index + mProc[0].length, mProc.index + mProc[0].length + 95)));
-  const condena = /\bCONDENO\b/.test(uDispSemCustas) || procPenal || (!ehPedidoPeticao && /(?:CONDENAR\s+(?:OS?\s+R[ÉE]US?|AS?\s+R[ÉE]S?|OS?\s+(?:APELAD[OA]S?|ACUSAD[OA]S?|DENUNCIAD[OA]S?|RECORRID[OA]S?))|DAR\s+PROVIMENTO[^.]{0,60}PARA\s+CONDENAR)/.test(uDisp));
+  const condena = /\bCONDENO\b/.test(uDispSemCustas) || procPenal || /(?:DOU|DANDO|DEI|DERAM)\s+PROVIMENTO[^.]{0,80}PARA\s+CONDENAR/.test(uDisp) || temMatchNaoPedido(/(?:CONDENAR\s+(?:OS?\s+R[ÉE]US?|AS?\s+R[ÉE]S?|OS?\s+(?:APELAD[OA]S?|ACUSAD[OA]S?|DENUNCIAD[OA]S?|RECORRID[OA]S?))|DAR\s+PROVIMENTO[^.]{0,80}PARA\s+CONDENAR)/);
   const mAbsSum = /ABSOLVICAO SUMARIA/.exec(uDisp);
   const absSumReal = !!(mAbsSum && !/(?:REQUER|PLEITEIA|POSTULA|PUGNA|PEDE|OPINA|PEDIDO DE|PLEITO DE|INDEFIRO|INDEFERID|NAO E CASO DE)[^.]{0,40}$/.test(uDisp.slice(Math.max(0, mAbsSum.index - 45), mAbsSum.index)));
   const mImp = /JULGO\s+(?:TOTALMENTE\s+)?IMPROCEDENTE\b/.exec(uDisp);
   const impPenal = !!(mImp && !/^\s*(?:O\s+)?(?:PEDIDO|PLEITO|REQUERIMENTO|INCIDENTE)\s+(?:DA\s+DEFESA\s+)?DE\s+(?:REVOGACAO|LIBERDADE|RESTITUICAO|HABILITACAO|DESBLOQUEIO|PROGRESSAO|LIVRAMENTO|REVISAO|RELAXAMENTO)/.test(uDisp.slice(mImp.index + mImp[0].length, mImp.index + mImp[0].length + 90)));
-  const absolve = /\bABSOLVO\b/.test(uDisp) || impPenal || absSumReal || (!ehPedidoPeticao && /(?:ABSOLVER\s+(?:OS?\s+R[ÉE]US?|AS?\s+R[ÉE]S?)|(?:JULGO|DECRETO|DECLARO|PROFIRO)[^.]{0,30}ABSOLVICAO)/.test(uDisp));
+  const absolve = /\bABSOLVO\b/.test(uDisp) || impPenal || absSumReal || /(?:DOU|DANDO|DEI|DERAM)\s+PROVIMENTO[^.]{0,80}PARA\s+ABSOLVER/.test(uDisp) || temMatchNaoPedido(/(?:ABSOLVER\s+(?:OS?\s+R[ÉE]US?|AS?\s+R[ÉE]S?)|(?:JULGO|DECRETO|DECLARO|PROFIRO)[^.]{0,30}ABSOLVICAO|DAR\s+PROVIMENTO[^.]{0,80}PARA\s+ABSOLVER)/);
 
   const extrairPenasDe = (alvoTxt) => {
     const lista = [];
@@ -562,11 +579,13 @@ function analisarDecisoes(texto, metaData) {
   const arqNegado = !!(arq && /(?:REQUER|PLEITEIA|POSTULA|PUGNA|PEDE|OPINA|PEDIDO DE|INDEFIRO|INDEFERID|REJEIT|DEIXO DE|NAO HOMOLOG|CONTRARIO AO|IMPOSSIBILIDADE DE)[^.]{0,45}$/.test(arqAntes));
   const arqPosSentenca = !!(arq && /ARQUIVEM?-SE/.test(arq[1]) && (temDesfechoFinal || /(?:TRANSIT|CUMPRID|FORMALIDADE|BAIXA|APOS|OPORTUNAMENTE)/.test(arqAntes)));
   if (arq && !arqNegado && !arqPosSentenca && !/APOS O TRANSITO|OPORTUNAMENTE|COM O TRANSITO|TRANSITADA/.test(arq[0])) out.push({ tipo: "arquivamento", texto: `Arquivado${em}.` });
-  const mBaixa = /BAIXA DEFINITIVA|BAIXADO DEFINITIVAMENTE/.exec(u);
-  if (mBaixa) {
+  const reBaixaG = /BAIXA DEFINITIVA|BAIXADO DEFINITIVAMENTE/g;
+  let mBaixa;
+  while ((mBaixa = reBaixaG.exec(u))) {
     const ctxBaixa = u.slice(Math.max(0, mBaixa.index - 70), mBaixa.index + 60);
     if (!/APOS O TRANSITO|OPORTUNAMENTE|COM O TRANSITO|TRANSITADA|DECORRIDO O PRAZO|CUMPRIDAS AS FORMALIDADES/.test(ctxBaixa)) {
       out.push({ tipo: "baixa", texto: `Processo baixado${em}.` });
+      break;
     }
   }
   if (/TRANSITOU EM JULGADO|TRANSITO EM JULGADO/.test(u)) { const tj = t.match(/tr[âa]nsit\w* em julgado[^.]{0,60}?(\d{1,2}[\/.]\d{1,2}[\/.]\d{4}|\d{1,2}\s+de\s+[a-zç]+\s+de\s+\d{4})/i); const dtTj = tj && dataBr(tj[1]); if (dtTj) out.push({ tipo: "trânsito", texto: `Trânsito em julgado em ${dtTj} (referência, não entra no texto).` }); }
@@ -599,7 +618,8 @@ function analisarJuizo(texto) {
     if (m[2] && /^[a-zà-ú]/.test(m[2])) {
       nome = nome.replace(new RegExp("\\s+(?:do Foro|da Comarca|do Foro Regional|da Subse[çc][ãa]o(?: Judici[áa]ria)?)?\\s*(?:de|do|da)\\s+" + m[2].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i"), "").trim();
     } else if (m[2]) {
-      const mMin = /\s+(?:que|onde|para|com|por|em|no|na|dest[ae]|nest[ae]|pel[oa]|julgou|tramita|conheceu)\b.*$/i.exec(nome);
+      // Case-sensitive: só corta prosa minúscula ("para julgar", "em que tramita"), nunca nomes de cidades em CAIXA ALTA como "PARÁ DE MINAS"
+      const mMin = /\s+(?:que|onde|para|com|por|em|no|na|dest[ae]|nest[ae]|pel[oa]|julgou|tramita|conheceu)\b.*$/.exec(nome);
       if (mMin) nome = nome.slice(0, mMin.index).trim();
     }
     // Evita engolir palavras processuais após o nome da cidade em cabeçalhos CAIXA ALTA
@@ -901,9 +921,18 @@ function mesmoNumero(d, prin) {
   if (!prin || !d) return false;
   if (d === prin) return true;
   if (d.length === 20 && prin.length === 20) return false;
-  // número antigo do e-SAJ x CNJ: compara o sequencial + ano
-  const seq = prin.slice(0, 7).replace(/^0+/, ""), ano = prin.slice(9, 13), ano2 = ano.slice(2);
-  return !!seq && d.includes(seq) && (d.includes(ano) || d.includes(ano2));
+  // número antigo do e-SAJ x CNJ: exige sequencial de >= 4 dígitos ou fim exato de 5-7 dígitos (evita falso positivo com seq "12" + ano "20")
+  const seq7 = prin.slice(0, 7);
+  const seq = seq7.replace(/^0+/, "");
+  const ano = prin.slice(9, 13);
+  const ano2 = ano.slice(2);
+  if (!seq) return false;
+  const bateAno = d.includes(ano) || (d.length >= 10 && d.slice(3, 6).includes(ano2));
+  if (!bateAno) return false;
+  if (seq.length >= 4) return d.includes(seq);
+  const seqPad5 = seq.padStart(5, "0");
+  const dSemDv = d.length > 6 ? d.slice(0, -1) : d;
+  return dSemDv.endsWith(seqPad5) || d.includes(seq7);
 }
 // Frases do texto (PDF sem pontuação vira janelas de até ~600 caracteres)
 function frases(t) {
@@ -1032,21 +1061,27 @@ function crimesDoTitulo(txt, alertas) {
   return descrever(txts, alertas);
 }
 function crimeDaSentenca(txt, alertas) {
-  const m = txt.match(/incurs[oa]s?\s+n[oa]s?\s+(?:artigos?|arts?\.)\s*([\s\S]{1,160}?)\s+(?:ambos\s+|todos\s+)?d[oa]\s+(?:Código Penal|CP)\b/i);
+  const s = String(txt || "");
+  // Captura todas as cláusulas de capitulação do dispositivo (inclusive múltiplos crimes e leis especiais como Lei 11.343/06, 10.826/03, CTB)
+  const reCap = /(?:incurs[oa]s?\s+n[oa]s?\s+(?:penas\s+d[oa]s?\s+|san[çc][õo]es\s+d[oa]s?\s+)?|pela\s+pr[áa]tica\s+d[oa]s?\s+(?:crimes?|delitos?|infra[çc][õo]es?)\s+(?:previst[oa]s?\s+n[oa]s?\s+|d[oa]s?\s+)?|como\s+incurs[oa]s?\s+n[oa]s?\s+)(?:artigos?|arts?\.?)(?:[^.;]|\.(?=\s*\d|\s*[IVX]{1,4}\b|[^\s])){1,280}/gi;
+  const trechos = [];
+  let mc;
+  while ((mc = reCap.exec(s))) trechos.push(mc[0]);
+  if (trechos.length) {
+    const motDisp = analisarMotivos(trechos.join(". "));
+    if (motDisp && motDisp.motivo) {
+      if (Array.isArray(alertas)) {
+        for (const a of motDisp.artigos || []) {
+          for (const al of a.alertas || []) if (!alertas.includes(al)) alertas.push(al);
+        }
+      }
+      return motDisp.motivo;
+    }
+  }
+  const m = s.match(/incurs[oa]s?\s+n[oa]s?\s+(?:artigos?|arts?\.)\s*([\s\S]{1,160}?)\s+(?:ambos\s+|todos\s+)?d[oa]\s+(?:Código Penal|CP)\b/i);
   if (!m) return null;
-  const corpo = m[1].replace(/[°º]/g, "");
-  const tentativa = /c\/c\s*(?:o\s*)?(?:art(?:igo)?\.?\s*)?14\s*,?\s*(?:inciso\s*)?II\b/i.test(corpo);
-  const princ = corpo.split(/c\/c/i)[0];
-  const a = princ.match(/^(\d+)/);
-  if (!a) return null;
-  const p = princ.match(/§+\s*(\d+)(?:-?([A-Z])\b)?/);
-  const pu = /parágrafo único/i.test(princ);
-  const incs = (princ.replace(/^\d+(-?[A-Z]\b)?/, "").replace(/§+\s*\d+(-?[A-Z]\b)?/, "").match(/\b[IVXL]+\b/g) || []);
-  const letra = princ.match(/^\d+-([A-Z])\b/);
-  const base = `ART ${a[1]}${letra ? letra[1] : ""}` + (p ? ` PAR ${p[1]}${p[2] || ""}` : pu ? " PAR UNICO" : "") + " CP";
-  const refs = incs.length ? incs.map((i) => `${base.replace(" CP", "")} INC ${i} CP`) : [base];
-  const nome = descrever(refs, alertas);
-  return nome ? (tentativa ? "tentativa de " : "") + nome : null;
+  const motFb = analisarMotivos("como incurso no art. " + m[1] + " do CP");
+  return (motFb && motFb.motivo) || null;
 }
 
 // Assunto que é só categoria ("Crimes contra o Patrimônio") não serve de motivo: dá lugar ao artigo do texto
@@ -1092,11 +1127,24 @@ function analisar(texto, opts) {
   const ap = analisarApensos(texto, opts.processo, opts);
   const u = sa(tEsc);
   const tipoDoc = tipoDoDocumento(u, dec.decisoes, opts.rotulo);
-  // sentença: a capitulação da condenação ("como incurso no art. ...") é o motivo mais seguro (pega desclassificação)
+  // sentença: a capitulação da condenação ("como incurso no art. ...") no último dispositivo real é o motivo mais seguro (pega desclassificação)
   let motivo = mot.motivo;
   if (tipoDoc === "sentença") {
     const alS = [];
-    const disp = tEsc.slice(Math.max(0, tEsc.search(/ANTE O EXPOSTO|ISTO POSTO|ISSO POSTO|PELO EXPOSTO|DIANTE DO EXPOSTO|POSTO ISSO|DISPOSITIVO/i)));
+    const dispMarks = [...tEsc.matchAll(/\b(?:ANTE O EXPOSTO|ISTO POSTO|ISSO POSTO|PELO EXPOSTO|POR TODO O EXPOSTO|EM FACE DO EXPOSTO|DIANTE DO EXPOSTO|POSTO ISSO|DISPOSITIVO\s*:|EX POSITIS)\b/gi)];
+    let dispPos = 0;
+    if (dispMarks.length) {
+      const RE_DEC_S = /\b(?:CONDENO|ABSOLVO|JULGO|INCURS|PROCEDENTE|IMPROCEDENTE|CONDENAR|ABSOLVER)\b/i;
+      for (let i = dispMarks.length - 1; i >= 0; i--) {
+        const idx = dispMarks[i].index;
+        if (tEsc.length - idx >= 25 && RE_DEC_S.test(tEsc.slice(idx))) {
+          dispPos = idx;
+          break;
+        }
+      }
+      if (!dispPos) dispPos = dispMarks[dispMarks.length - 1].index;
+    }
+    const disp = tEsc.slice(dispPos);
     const ms = crimeDaSentenca(disp.replace(/\s+/g, " "), alS) || null;
     if (ms) motivo = ms;
   }

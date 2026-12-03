@@ -261,10 +261,12 @@ function canvasParaBlobPng(canvas) {
 
 function textoSemCarimboDigital(txt) {
   return String(txt || '')
-    .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado|gerado))[\s\S]{0,480}?(?:c[oó]digo\s+[A-Z0-9-]+\.?|sob\s+o\s+n[úu]mero\s+\S+\.?|identificador\s*:\s*[A-Z0-9.\- ]{4,48})/gi, ' ')
-    .replace(/Para\s+conferir\s+o\s+original[\s\S]{0,360}?(?:c[oó]digo\s+[A-Z0-9-]+\.?|verificador\s+\S+\.?)/gi, ' ')
+    .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado|gerado))[\s\S]{0,480}?(?:c[oó]digo\s+(?:verificador|de\s+valida[cç][aã]o|CRC|(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,})\.?|sob\s+o\s+n[úu]mero\s+\S+\.?|identificador\s*:\s*[A-Z0-9.\- ]{4,48})/gi, ' ')
+    .replace(/Para\s+conferir\s+o\s+original[\s\S]{0,360}?(?:c[oó]digo\s+(?:verificador|de\s+valida[cç][aã]o|CRC|(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,})\.?|verificador\s+\S+\.?)/gi, ' ')
+    .replace(/informando\s+o\s+c[óo]digo\s+verificador[\s\S]{0,180}?c[óo]digo\s+CRC\s*[A-Z0-9-]+/gi, ' ')
     .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado|gerado))[^\n]{0,280}/gi, ' ')
     .replace(/Para\s+conferir\s+o\s+original[^\n]{0,280}/gi, ' ')
+    .replace(/(?:Documento\s+)?assinado\s+(?:digitalmente|eletronicamente)\s+por\s*:\s*\r?\n[^\n]{2,120}(?:\r?\n[^\n]{2,120}){0,2}/gi, ' ')
     .replace(/(?:Documento\s+)?assinado\s+(?:digitalmente|eletronicamente)(?:\s*,?\s*conforme\s+MP[\s\S]{0,240}?(?:TJ[A-Z]{2}(?:\/[A-Z]{2,4})?|Projudi|SEEU|11\.?419\/2006)[^\n]{0,80}|(?:,\s*conforme|\s+por|\s+em)[^\n]{0,260})/gi, ' ')
     .replace(/conforme\s+MP\s+n[.º°]?\s*2\.?200-?2\/2001[\s\S]{0,180}?(?:TJ[A-Z]{2}(?:\/[A-Z]{2,4})?|Projudi|SEEU|11\.?419\/2006)[^\n]{0,80}/gi, ' ')
     .replace(/Lei\s+n[.º°]?\s*11\.?419\/2006(?:,\s*resolu[cç][aã]o\s+do\s+(?:Projudi|CNJ|TJ[A-Z]{2})[^\n]{0,120})?/gi, ' ')
@@ -278,7 +280,7 @@ function textoSemCarimboDigital(txt) {
     .replace(/A\s+(?:autenticidade|confer[êe]ncia\s+de\s+autenticidade)\s+d[eo]\s+documento[^\n]{0,280}/gi, ' ')
     .replace(/mediante\s+o\s+preenchimento\s+do\s+c[óo]digo\s+verificador[^\n]{0,200}/gi, ' ')
     .replace(/C[óo]digo\s+(?:de\s+)?(?:verifica[çc][aã]o|valida[çc][aã]o)\s*[:\-]?\s*[A-Z0-9.\- ]{4,40}/gi, ' ')
-    .replace(/N[úu]mero\s+do\s+documento\s*:\s*\S+/gi, ' ')
+    .replace(/N[úu]mero\s+do\s+(?:documento|processo)\s*:\s*[^\n]{1,60}/gi, ' ')
     .replace(/\b(?:Num|ID)\.\s*\d+\s*-\s*P[aá]g\.\s*\d+/gi, ' ')
     .replace(/\bEvento\s+\d+,\s+[A-Z0-9_]+,\s+P[aá]gina\s+\d+/gi, ' ')
     .replace(/\b(?:fls?\.?|folhas?|p[aá]g(?:ina)?s?\.?)\s*\d+(?:\s*(?:a|de|\/|-)\s*\d+)?/gi, ' ')

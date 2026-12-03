@@ -140,7 +140,7 @@
     }
   }
   let IS_TOP = ehFrameHostPainel();
-  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.8.0'; } catch (e) { return '4.8.0'; } })();
+  const VERSAO = (() => { try { return (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '4.8.1'; } catch (e) { return '4.8.1'; } })();
   const MAX_TEXTO = 3 * 1024 * 1024;
   const MAX_BYTES = 25 * 1024 * 1024;
   const MAX_AUTO = 150;   // anexos lidos automaticamente por varredura; o resto fica sob demanda
@@ -1446,10 +1446,12 @@
 
   function textoSemCarimboDigital(txt) {
     return String(txt || '')
-      .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado|gerado))[\s\S]{0,480}?(?:c[oó]digo\s+[A-Z0-9-]+\.?|sob\s+o\s+n[úu]mero\s+\S+\.?|identificador\s*:\s*[A-Z0-9.\- ]{4,48})/gi, ' ')
-      .replace(/Para\s+conferir\s+o\s+original[\s\S]{0,360}?(?:c[oó]digo\s+[A-Z0-9-]+\.?|verificador\s+\S+\.?)/gi, ' ')
+      .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado|gerado))[\s\S]{0,480}?(?:c[oó]digo\s+(?:verificador|de\s+valida[cç][aã]o|CRC|(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,})\.?|sob\s+o\s+n[úu]mero\s+\S+\.?|identificador\s*:\s*[A-Z0-9.\- ]{4,48})/gi, ' ')
+      .replace(/Para\s+conferir\s+o\s+original[\s\S]{0,360}?(?:c[oó]digo\s+(?:verificador|de\s+valida[cç][aã]o|CRC|(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,})\.?|verificador\s+\S+\.?)/gi, ' ')
+      .replace(/informando\s+o\s+c[óo]digo\s+verificador[\s\S]{0,180}?c[óo]digo\s+CRC\s*[A-Z0-9-]+/gi, ' ')
       .replace(/Este\s+documento\s+(?:[eé]\s+c[oó]pia\s+do\s+original|foi\s+(?:liberado|assinado|protocolado|gerado))[^\n]{0,280}/gi, ' ')
       .replace(/Para\s+conferir\s+o\s+original[^\n]{0,280}/gi, ' ')
+      .replace(/(?:Documento\s+)?assinado\s+(?:digitalmente|eletronicamente)\s+por\s*:\s*\r?\n[^\n]{2,120}(?:\r?\n[^\n]{2,120}){0,2}/gi, ' ')
       .replace(/(?:Documento\s+)?assinado\s+(?:digitalmente|eletronicamente)(?:\s*,?\s*conforme\s+MP[\s\S]{0,240}?(?:TJ[A-Z]{2}(?:\/[A-Z]{2,4})?|Projudi|SEEU|11\.?419\/2006)[^\n]{0,80}|(?:,\s*conforme|\s+por|\s+em)[^\n]{0,260})/gi, ' ')
       .replace(/conforme\s+MP\s+n[.º°]?\s*2\.?200-?2\/2001[\s\S]{0,180}?(?:TJ[A-Z]{2}(?:\/[A-Z]{2,4})?|Projudi|SEEU|11\.?419\/2006)[^\n]{0,80}/gi, ' ')
       .replace(/Lei\s+n[.º°]?\s*11\.?419\/2006(?:,\s*resolu[cç][aã]o\s+do\s+(?:Projudi|CNJ|TJ[A-Z]{2})[^\n]{0,120})?/gi, ' ')
@@ -1463,7 +1465,7 @@
       .replace(/A\s+(?:autenticidade|confer[êe]ncia\s+de\s+autenticidade)\s+d[eo]\s+documento[^\n]{0,280}/gi, ' ')
       .replace(/mediante\s+o\s+preenchimento\s+do\s+c[óo]digo\s+verificador[^\n]{0,200}/gi, ' ')
       .replace(/C[óo]digo\s+(?:de\s+)?(?:verifica[çc][aã]o|valida[çc][aã]o)\s*[:\-]?\s*[A-Z0-9.\- ]{4,40}/gi, ' ')
-      .replace(/N[úu]mero\s+do\s+documento\s*:\s*\S+/gi, ' ')
+      .replace(/N[úu]mero\s+do\s+(?:documento|processo)\s*:\s*[^\n]{1,60}/gi, ' ')
       .replace(/\b(?:Num|ID)\.\s*\d+\s*-\s*P[aá]g\.\s*\d+/gi, ' ')
       .replace(/\bEvento\s+\d+,\s+[A-Z0-9_]+,\s+P[aá]gina\s+\d+/gi, ' ')
       .replace(/\b(?:fls?\.?|folhas?|p[aá]g(?:ina)?s?\.?)\s*\d+(?:\s*(?:a|de|\/|-)\s*\d+)?/gi, ' ')
@@ -1760,6 +1762,15 @@
   }
 
   function decodificar(buf, ct) {
+    if (buf && buf.byteLength >= 2) {
+      const bom = new Uint8Array(buf, 0, 2);
+      if (bom[0] === 0xff && bom[1] === 0xfe) {
+        try { return new TextDecoder('utf-16le').decode(buf); } catch (e) {}
+      }
+      if (bom[0] === 0xfe && bom[1] === 0xff) {
+        try { return new TextDecoder('utf-16be').decode(buf); } catch (e) {}
+      }
+    }
     const m = /charset=["']?([\w-]+)/i.exec(ct || '');
     if (m) { try { return new TextDecoder(m[1]).decode(buf); } catch (e) {} }
     try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
@@ -2114,7 +2125,7 @@
   }
 
   const ESTATICO = /\.(?:css|js|gif|png|jpe?g|svg|ico|woff2?|ttf|map)(?:[?#]|$)|\/webjars\/|\/imagens?(?:\/|$)|\/WebHelp|processando\.html|\/static\/pages\/|snowpiercer\.html/i;
-  const IGNORAR_URL_INSTITUCIONAL = /\/\.within\.website\/|\/anubis\/|\/honeypot\/|\/esaj\/cadastro\.do|\/caixapostal(?:\/|\?|$)|\/acessibilidade(?:\.seam|[/?#]|$)|\/pjeinformacoes\/|\/AtendimentoPJe|\/videos-tutoriais\/|\/pje\/wiki\/|\/connect\/authorize|[?&]acao=(?:principal|pagina_visualizar)\b|\/juridico\/sf\/(?:index(?:_oab|_nome|_numero)?|emitir_certidao)\.jsp|\/sitemap(?:[/?#]|$)|\/midias-sociais\/|\/poder-judiciario\/|\/webmail|\/intranet(?:\/|$)|\/noticias\/|\/carta-servicos|\/atendimento-ao-publico|\/c\/portal\/login|\/gesen\/|\/portalpec|\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|resolucao|rescnj|cnj_?65|manual|tutorial|cartilha|regimento|termo_uso|politica_privacidade|ajuda|webhelp|wikipje|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|\/(?:SessaoVirtualPublica|PendenciaPublica|ConsultaPublicacao|ConsultaJurisprudencia|ListaJuizados|RelatorioInterrupcoes|ConsultaPublicaGuia|CertidaoNegativaPositivaPublica|CertidaoSegundoGrau(?:NegativaPositivaPublica(?:PJ)?)?|CertidaoGuia|CertidaoPublica|Audiencia|ProcessoParte)(?:[?#]|$)|[?&]TipoConsultaProcesso=|paginaInicialNavegacaoArquivos\.html|MovimentacaoTipoMovimentacaoTipoClasse|servicosonline|safesign|certisign|java\.com|acbr\.org|pjeoffice|shodo|assinador|guiadeinstalacao/i;
+  const IGNORAR_URL_INSTITUCIONAL = /\/\.within\.website\/|\/anubis\/|\/honeypot\/|\/esaj\/cadastro\.do|\/caixapostal(?:\/|\?|$)|\/acessibilidade(?:\.seam|[/?#]|$)|\/pjeinformacoes\/|\/AtendimentoPJe|\/videos-tutoriais\/|\/pje\/wiki\/|\/connect\/authorize|[?&]acao=(?:principal|pagina_visualizar)\b|\/juridico\/sf\/(?:index(?:_oab|_nome|_numero)?|emitir_certidao)\.jsp|\/sitemap(?:[/?#]|$)|\/midias-sociais\/|\/poder-judiciario\/|\/webmail|\/intranet(?:\/|$)|\/noticias\/|\/carta-servicos|\/atendimento-ao-publico|\/c\/portal\/login|\/gesen\/|\/portalpec|\/legislacao\/|\/diarios\/documentos\/|\/(?:normas|atos)\/[^/]*(?:portaria|provimento)|\/(?:resolucao(?:[/?#]|[-_]?(?:\d|cnj))|rescnj|cnj_?65|manual(?:[/?#]|[-_](?:pje|esaj|eproc|projudi|usuario|sistema|consulta|instalacao))|tutorial(?:[/?#]|[-_])|cartilha(?:[/?#]|[-_])|regimento(?:[/?#]|[-_]interno)|ajuda(?:[/?#.]|$)|webhelp|wikipje)|(?:termo[s]?[-_]de[-_]uso|termo_uso|politica[-_]de[-_]privacidade|politica_privacidade)|wp-content\/|wp-json\/|wp-includes\/|\/institucional\/|\/gestao-de-documentos|\/departamento-de-arquivos|\/modelos-de-documentos|\/verificacao-de-autenticidade|\/tabela-?de-?temporalidade|TabelaTemporalidade|\/comunicacao\/|\/servicos-administrativos\/|\/transparencia\/|\/ouvidoria\/|\/corregedoria\/|\/concursos?\/|\/licitacoes?\/|\/sistema-iframe\/|\/disponibilidade|\/(?:SessaoVirtualPublica|PendenciaPublica|ConsultaPublicacao|ConsultaJurisprudencia|ListaJuizados|RelatorioInterrupcoes|ConsultaPublicaGuia|CertidaoNegativaPositivaPublica|CertidaoSegundoGrau(?:NegativaPositivaPublica(?:PJ)?)?|CertidaoGuia|CertidaoPublica|ProcessoParte)(?:[?#]|$)|\/projudi\/Audiencia(?:[?#]|$)|[?&]TipoConsultaProcesso=|paginaInicialNavegacaoArquivos\.html|MovimentacaoTipoMovimentacaoTipoClasse|servicosonline|safesign|\/certisign|java\.com|acbr\.org|pjeoffice|\/shodo(?:[/?#]|$)|\/assinador(?:[/?#]|$)|guiadeinstalacao/i;
 
   async function baixar(url, diagErro) {
     if (sessaoAbort.signal.aborted) return null;
@@ -2272,10 +2283,11 @@
       });
       return t;
     }
-    // Rejeita arquivos binários não suportados (DOCX/ZIP, DOC/XLS OLE2, PNG/JPG/GIF, GZIP, RAR, 7z ou bytes binários) para nunca alimentar lixo ao DOMParser/parser
+    // Rejeita arquivos binários não suportados (DOCX/ZIP, DOC/XLS OLE2, PNG/JPG/GIF, GZIP, RAR, 7z, PKCS7/DER ou bytes binários) preservando HTML UTF-16 validado por BOM
     const ehBinarioNaoTexto = (buf, ct) => {
       if (!buf || buf.byteLength < 4) return false;
       const b = new Uint8Array(buf, 0, Math.min(buf.byteLength, 512));
+      if ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)) return false; // UTF-16LE / UTF-16BE BOM válido
       if ((b[0] === 0x50 && b[1] === 0x4b && (b[2] === 0x03 || b[2] === 0x05 || b[2] === 0x07)) // ZIP/DOCX/XLSX/ODT
         || (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) // OLE2 (.doc/.xls/.ppt)
         || (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) // PNG
@@ -2283,17 +2295,20 @@
         || (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) // GIF
         || (b[0] === 0x1f && b[1] === 0x8b) // GZIP
         || (b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 && b[3] === 0x21) // RAR
-        || (b[0] === 0x37 && b[1] === 0x7a && b[2] === 0xbc && b[3] === 0xaf)) { // 7z
+        || (b[0] === 0x37 && b[1] === 0x7a && b[2] === 0xbc && b[3] === 0xaf) // 7z
+        || (b[0] === 0x30 && b[1] === 0x82)) { // DER ASN.1 (.p7s / PKCS#7)
         return true;
       }
-      if (/^(?:image|audio|video|font)\/|zip|msword|officedocument|opendocument|excel|powerpoint/i.test(ct || '')) return true;
+      if (/^(?:image|audio|video|font)\/|zip|gzip|x-rar|x-7z|pkcs7|msword|officedocument|opendocument|excel|powerpoint/i.test(ct || '')) return true;
       let ctrl = 0;
+      let c1 = 0;
       for (let i = 0; i < b.length; i++) {
         const v = b[i];
         if (v === 0x00) return true;
         if ((v < 0x09) || (v >= 0x0e && v < 0x20) || v === 0x7f) ctrl++;
+        else if (v >= 0x80 && v <= 0x9f) c1++;
       }
-      return b.length >= 32 && (ctrl / b.length) > 0.1;
+      return b.length >= 32 && ((ctrl / b.length) > 0.1 || ((ctrl + c1) / b.length) > 0.25);
     };
     if (ehBinarioNaoTexto(r.buf, r.ct)) return '';
     const base = r.url || url;
@@ -4544,6 +4559,12 @@
     ui.vinculosBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     ui.ocrBox = h('div', { class: 'izanagi-vinculos-box', hidden: true });
     const PATCH_NOTES = [
+      ['4.8.1', [
+        'Revisão profunda de filtros (Bloco 2 — parser.js): bloqueados falsos positivos em Nascimento (sobrenome "Maria do Nascimento - DD/MM/AAAA"), Telefone (PIS/NIT/CTPS/Contrato tipo "12-987654321" e telefones de TRF/TRT/MP/OAB), CPF (assinaturas digitais de juízes/promotores/advogados e parciais placeholder "123.***.***-**"), CNPJ institucional, RG ("Tema 123 - RG", datas AA e CEP pós-quebra), E-mail (.adv.br, nao-responda@, juridico@, rh@, contato@), Endereços ("r. entendimento/defesa/contestação", "al. I/II", narrativas e cabeçalhos de fórum/TRT/OAB) e BO/IP/Réus (CEPs, datas ISO, "TC" de Tribunal de Contas, empresas LTDA/S.A. e "Envolvido").',
+        'Fim dos falsos negativos (parser.js): suporte ampliado a CPF/CNPJ ("sob nº", CPF/ME/RFB, C.N.P.J., CGC, espaços antes do hífen), RG ("Registro Geral", IIRGD/PCMG/SSPDS, prefixo MG 1 letra, 5 dígitos com órgão), Telefone (espaços nos parênteses, "+55", rótulos estendidos), E-mail com TLD maiúsculo, Nascimento por extenso ("15 de março de 1985"), ISO (YYYY-MM-DD), "D/N:" e naturalidade+data, Filiação (espaço simples após "Nome da Mãe/genitora", quebra em 2 linhas em CAIXA ALTA, sobrenomes compostos "de Souza e Silva", "(falecido)", iniciais "S."), Endereços (Servidão, Largo, Lote, Estr., Qd., Cond., Trav., Brasília SQS/SQN/SHIS/QNM) e BO/IP (RO, BOU, RAI, IP alfanumérico "E-1234/2024").',
+        'Velvet 3.1 (escrivao.js — correções técnicas preservando regras): crimeDaSentenca agora lê o último dispositivo real e preserva múltiplos crimes e leis especiais (ex.: art. 155 CP + art. 33 Lei 11.343/06), extrairArtigos suporta "§ 2º A", "§§ 1º, 2º e 3º" e ignora "(V. FLS. 10)", analisarJuizo preserva cidades em CAIXA ALTA como "PARÁ DE MINAS", mesmoNumero evita colisão com sequencial curto, ehPedidoPeticao é avaliado localmente (acórdãos de 2º grau) e mBaixa percorre todas as ocorrências.',
+        'Filtros de conteúdo (content.js / ocr.js / adapters.js): ehBinarioNaoTexto bloqueia .p7s/DER/gzip/rar/7z e aceita HTML UTF-16 BOM, textoSemCarimboDigital cobre tarjas multilinhas PJe-JT/eproc sem engolir "Código Penal", e IGNORAR_URL_INSTITUCIONAL/IGNORAR_LINK não bloqueiam mais anexos legítimos como "manual_do_empregado.pdf" ou "ajuda_de_custo.pdf".'
+      ]],
       ['4.8.0', [
         'Jusbrasil BGC Turbo (Bloco 1 — resolução em lote de SignedUrl via GraphQL): após capturar o molde vivo da 1ª chamada SignedUrl, o Izanagi resolve os demais anexos do catálogo em lotes GraphQL (5 por lote) com pool paralelo de 6 downloads cloud — leitura de processos com 30–100+ cartinhas até 10× mais rápida e sem clicar uma por uma!',
         'Separação individual de lotes Apollo Batch no interceptor: cada operação do lote GraphQL (ex.: GroupProfileViewer vs TimelineQuery vs SignedUrl) é despachada e filtrada separadamente, eliminando definitivamente vazamento de dados da conta logada quando misturados no mesmo batch.',
